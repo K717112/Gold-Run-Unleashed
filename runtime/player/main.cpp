@@ -340,7 +340,21 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
 static bool g_fallback = false;   // the graphics API the user picked could not be used
 
 static int g_down_x = 0, g_down_y = 0; static bool g_focused = true;
+#ifndef _WIN32
+#include <csignal>
+#include <execinfo.h>
+#include <sys/time.h>
+namespace { void* g_hp[400000][6]; volatile int g_hp_n = 0;   // development aid (Linux only): GRU_HOSTPROF=<file> samples where the host side spends its time and writes the addresses at exit
+void hp_handler(int) { int n = g_hp_n; if (n < 400000) { void* b[9]; int k = backtrace(b, 9); for (int j = 0; j < 6; j++) g_hp[n][j] = (j + 3 < k) ? b[j + 3] : nullptr; g_hp_n = n + 1; } }
+void hp_dump() { const char* f = std::getenv("GRU_HOSTPROF"); if (!f) return; FILE* o = std::fopen(f, "w"); if (!o) return; FILE* m = std::fopen("/proc/self/maps", "r"); char line[512]; unsigned long first = 0;
+    while (m && std::fgets(line, sizeof line, m)) if (std::strstr(line, "gru_player") && !first) first = std::strtoul(line, nullptr, 16);
+    if (m) std::fclose(m); std::fprintf(o, "base %lx\n", first); for (int i = 0; i < g_hp_n; i++) { for (int j = 0; j < 6; j++) std::fprintf(o, "%lx ", (unsigned long)g_hp[i][j]); std::fprintf(o, "\n"); } std::fclose(o); }
+}
+#endif
 int main(int argc, char** argv) {
+#ifndef _WIN32
+    if (std::getenv("GRU_HOSTPROF")) { signal(SIGPROF, hp_handler); itimerval t{{0, 1000}, {0, 1000}}; setitimer(ITIMER_PROF, &t, nullptr); std::atexit(hp_dump); }
+#endif
     Args a; if (!parse(argc, argv, a)) return 2;
     start_logging(a);
     // Native OpenGL needs a 4.3 core context. When the PC cannot give one the game starts on Direct3D 11 instead; the log says so, and so does the window title.

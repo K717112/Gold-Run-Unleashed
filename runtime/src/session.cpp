@@ -26,6 +26,7 @@
 #include <windows.h>
 #endif
 
+extern uint64_t gru_dyn_ns[4]; extern uint64_t gru_dyn_blocks;
 namespace gru {
 
 // The engine asks the system how many cores and how much memory there are by reading Linux's /proc and /sys.
@@ -265,7 +266,7 @@ void Session::frame() {
             std::fprintf(stderr, "\n");
         }
         if (n % 1800 == 0) machine_->print_memory();
-        if (n % 300 == 0) { std::fprintf(stderr, "[prof] last 300 frames, per frame: %.1f ms total = graphics calls %.1f + other runtime calls %.1f + game code %.1f; new instructions translated %lld\n", ms(sum_took) / 300, ms(sum_gl) / 300, ms(sum_other) / 300, ms(sum_took - sum_gl - sum_other) / 300, static_cast<long long>(sum_reads)); sum_took = sum_gl = sum_other = sum_reads = 0;
+        if (n % 300 == 0) { std::fprintf(stderr, "[dyn] translating %llu blocks: decode %.0f ms, ir passes %.0f ms, x86 emit %.0f ms\n", (unsigned long long)gru_dyn_blocks, double(gru_dyn_ns[0]) / 1e6, double(gru_dyn_ns[1]) / 1e6, double(gru_dyn_ns[2]) / 1e6); gru_dyn_ns[0] = gru_dyn_ns[1] = gru_dyn_ns[2] = 0; gru_dyn_blocks = 0; std::fprintf(stderr, "[prof] last 300 frames, per frame: %.1f ms total = graphics calls %.1f + other runtime calls %.1f + game code %.1f; new instructions translated %lld\n", ms(sum_took) / 300, ms(sum_gl) / 300, ms(sum_other) / 300, ms(sum_took - sum_gl - sum_other) / 300, static_cast<long long>(sum_reads)); sum_took = sum_gl = sum_other = sum_reads = 0;
             auto& rn = machine_->run_ns_; int64_t all = 0; for (int64_t v : rn) all += v;
             if (all > 0) { std::fprintf(stderr, "[threads] guest code time of the last 300 frames by thread:"); std::vector<std::pair<int64_t, int>> v; for (size_t i = 0; i < rn.size(); i++) v.push_back({rn[i], int(i)}); std::sort(v.rbegin(), v.rend());
                 for (size_t i = 0; i < v.size() && i < 6 && v[i].first > 0; i++) std::fprintf(stderr, " #%d %.0f%%", v[i].second, 100.0 * double(v[i].first) / double(all));
