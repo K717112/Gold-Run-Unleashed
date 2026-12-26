@@ -1,5 +1,6 @@
 // pthread / futex / semaphore / sleep stand-ins on top of the cooperative scheduler in Machine.
 #include "gru/machine.h"
+#include "guest_libc.h"
 #include <algorithm>
 #include <chrono>
 #include <map>
@@ -11,7 +12,6 @@ namespace {
 struct MutexState { int owner = -1, count = 0; };
 std::map<uint64_t, MutexState> g_mutex;
 std::map<uint64_t, int64_t> g_sem;
-std::map<uint64_t, uint64_t> g_tls_values;
 uint32_t g_next_key = 1;
 
 // Gives the mutex to the first waiter if there is one, otherwise frees it.
@@ -94,13 +94,13 @@ void install_thread_shims(Machine& M) {
     M.add_shim("pthread_attr_getstacksize", [](Machine& m, const uint64_t* a) { m.mem().write<uint64_t>(a[1], m.mem().read<uint64_t>(a[0] + 16)); return uint64_t(0); });
     M.add_shim("pthread_detach", [](Machine&, const uint64_t*) { return uint64_t(0); });
     M.add_shim("pthread_exit", [](Machine& m, const uint64_t* a) { m.exit_current(a[0]); return uint64_t(0); });
-    M.add_shim("pthread_self", [](Machine& m, const uint64_t*) { return uint64_t(m.cur_tid()) + 1; });
     M.add_shim("pthread_equal", [](Machine&, const uint64_t* a) { return uint64_t(a[0] == a[1]); });
     M.add_shim("pthread_setname_np", [](Machine&, const uint64_t*) { return uint64_t(0); });
-    M.add_shim("pthread_key_create", [](Machine& m, const uint64_t* a) { m.mem().write<uint32_t>(a[0], g_next_key++); return uint64_t(0); });
+    M.add_shim("pthread_key_create", [](Machine& m, const uint64_t* a) {
+        if (g_next_key >= kGuestTlsKeys) { std::fprintf(stderr, "[gru] the game asked for more than %u thread keys\n", kGuestTlsKeys); return uint64_t(11); }
+        m.mem().write<uint32_t>(a[0], g_next_key++); return uint64_t(0); });
     M.add_shim("pthread_key_delete", [](Machine&, const uint64_t*) { return uint64_t(0); });
-    M.add_shim("pthread_setspecific", [](Machine& m, const uint64_t* a) { g_tls_values[(uint64_t(m.cur_tid()) << 32) | a[0]] = a[1]; return uint64_t(0); });
-    M.add_shim("pthread_getspecific", [](Machine& m, const uint64_t* a) { return g_tls_values[(uint64_t(m.cur_tid()) << 32) | a[0]]; });
+    // pthread_self, pthread_getspecific and pthread_setspecific are guest code (guest_libc.h): the values live in each thread's own block.
     M.add_shim("pthread_once", [](Machine& m, const uint64_t* a) { if (m.mem().read<int32_t>(a[0]) == 0) { m.mem().write<int32_t>(a[0], 1); m.nested_call(a[1]); } return uint64_t(0); });
     M.add_shim("gettid", [](Machine& m, const uint64_t*) { return uint64_t(m.cur_tid() + 1000); });
 

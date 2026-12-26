@@ -8,6 +8,7 @@
 #include <atomic>
 #include "lz4_block.h"
 #include "gru/machine.h"
+#include "guest_libc.h"
 #include "gru/prof.h"
 #include "gru/audio.h"
 #include <algorithm>
@@ -67,6 +68,7 @@ Machine::Machine() {
     uint32_t sigret = 0xd4000001u | (0xFFFDu << 5);                  // svc #0xFFFD (return from a signal handler)
     std::memcpy(sentinel_mem_.data() + 16, &sigret, 4);
     cur_cpu_ = &cpu_at(0);
+    mem_.write<uint64_t>(kTlsBase + kGuestTlsSelf, 1);
     threads_.emplace_back(); threads_[0].id = 0; threads_[0].tls = kTlsBase; threads_[0].stack_base = kStackTop - kStackSize; threads_[0].stack_size = kStackSize;
     install_libc_shims(*this);
     install_file_shims(*this);
@@ -83,10 +85,17 @@ Machine::Machine() {
 
 uint64_t Machine::stub_for(const std::string& name) {
     auto it = stub_index_.find(name);
-    if (it != stub_index_.end()) return kStubBase + 8ull * it->second;
+    if (it != stub_index_.end()) return kStubBase + 8ull * (it->second & 0xFFFFFF) + 8ull * (it->second >> 24);   // high byte: where its guest code starts
     uint32_t idx = uint32_t(stub_names_.size()); stub_names_.push_back(name); stub_index_[name] = idx;
     uint32_t code[2] = {0xd4000001u | (idx << 5), 0xd65f03c0u};      // svc #idx ; ret
     std::memcpy(stub_mem_.data() + 8ull * idx, code, 8);
+    for (const GuestFunction& f : guest_functions()) if (name == f.name) {   // ARM64 code of its own, in the slots after the plain stub (which it falls back to by its number)
+        std::vector<uint32_t> own = f.code; for (uint32_t& w : own) if (w == 0xd4000001u) w = code[0];
+        const uint32_t at = uint32_t(stub_names_.size()); stub_names_.resize(at + (own.size() + 1) / 2, name);
+        std::memcpy(stub_mem_.data() + 8ull * at, own.data(), own.size() * 4);
+        stub_index_[name] = idx | ((at - idx) << 24);
+        return kStubBase + 8ull * at;
+    }
     return kStubBase + 8ull * idx;
 }
 
@@ -423,6 +432,7 @@ bool Machine::schedule_next() {
 int Machine::create_thread(uint64_t start, uint64_t arg) {
     GThread t; t.id = int(threads_.size()); uint64_t stack = 0, tls;
     if (!spare_stacks_.empty()) { stack = spare_stacks_.back(); spare_stacks_.pop_back(); tls = stack + 0x100000; std::memset(mem_.ptr(tls, 0x1000), 0, 0x1000); } else { stack = alloc(0x101000, 16); tls = stack + 0x100000; }
+    mem_.write<uint64_t>(tls + kGuestTlsSelf, uint64_t(t.id) + 1);
     t.tls = tls; t.st.tls = tls; t.stack_base = stack; t.stack_size = 0x100000; t.st.pc = start; t.st.sp = (stack + 0x100000 - 0x100) & ~15ull; t.st.x[0] = arg; t.st.x[30] = kSentinel + 8;
     if (trace) std::fprintf(stderr, "[gru] create thread %d start=0x%llx arg=0x%llx\n", t.id, (unsigned long long)start, (unsigned long long)arg);
     threads_.push_back(t); return t.id;
