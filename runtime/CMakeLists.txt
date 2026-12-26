@@ -11,6 +11,16 @@ FetchContent_Declare(dynarmic
   GIT_SHALLOW FALSE
   GIT_SUBMODULES externals/fmt externals/mcl externals/xbyak externals/robin-map externals/zydis externals/zycore)
 FetchContent_MakeAvailable(dynarmic)
+# The translator takes a new pool for every block of game code it translates, sized for 4096 instructions (416 KB) when a block has a few dozen: over a hundred
+# gigabytes asked for and handed back while the game loads, which Windows is slow at. A small pool that grows when a block needs it does the same job.
+set(gru_block "${dynarmic_SOURCE_DIR}/src/dynarmic/ir/basic_block.cpp")
+file(READ "${gru_block}" gru_text)
+if(gru_text MATCHES "sizeof\\(Inst\\), 4096\\)")
+  string(REPLACE "sizeof(Inst), 4096)" "sizeof(Inst), 64)" gru_text "${gru_text}")
+  file(WRITE "${gru_block}" "${gru_text}")
+elseif(NOT gru_text MATCHES "sizeof\\(Inst\\), 64\\)")
+  message(FATAL_ERROR "dynarmic's block pool is not where it was: check the patch in runtime/CMakeLists.txt")
+endif()
 
 if(WIN32 AND NOT DEFINED ENV{MSYSTEM})
   # Windows without a package manager: fetch zlib and the Khronos headers at configure time (headers only for Khronos).
