@@ -272,7 +272,7 @@ void Session::print_java_calls(const char* filter) {
 
 void Session::key(int keycode, bool down, int repeat, int unicode, bool gamepad) {
     if (!inject_) return; int64_t now = Machine::now_ns(); if (down && !repeat) key_down_ns_ = now;
-    if (!down) patch_input_ = 6;
+    if (!down) patch_input_ = 2;
     auto ev = new_key_event(*jvm_, down ? kKeyDown : kKeyUp, keycode, 0, 0, repeat, unicode, key_down_ns_, now, gamepad);
     machine_->call(inject_, {jvm_->env(), player_, ev});
 }
@@ -289,7 +289,7 @@ static uint64_t tmp_slot(Machine& m, int slot) { static uint64_t base = m.alloc(
 
 void Session::touch(int action, int id, float x, float y) {
     if (!inject_) return;
-    if (action == kActionUp) patch_input_ = 6;
+    if (action == kActionUp) patch_input_ = 2;
     int64_t now = Machine::now_ns();
     if (action == kActionDown) { down_.push_back({id, x, y}); down_ns_ = now; }
     else for (auto& p : down_) if (p.id == id) { p.x = x; p.y = y; }
@@ -428,8 +428,9 @@ void Session::slots_tick() {
         const std::string name = state ? br.class_name(state) : "";
         if (name.find("CharacterSelection") == std::string::npos) return;
     }
-    uint64_t arr = br.invoke(find, 0, {br.type_object(ctl_class_), 0}); const int n = arr ? mem.read<int32_t>(arr + 0x18) : 0;
-    if (n < 1) {   // the screen is closed: put the original code back, so that the next opening (which starts with five slots again) finds code and data that agree
+    uint64_t c = slots_ctl_ && !slots_closed() ? slots_ctl_ : 0;   // the screen found last time and still up: no need to search again
+    if (!c) { const uint64_t arr = br.invoke(find, 0, {br.type_object(ctl_class_), 0}); if (arr && mem.read<int32_t>(arr + 0x18) > 0) c = mem.read<uint64_t>(arr + 0x20); }
+    if (!c) {   // the screen is closed: put the original code back, so that the next opening (which starts with five slots again) finds code and data that agree
         slots_ctl_ = 0;
         if (patched && slots_mgr_) {
             uint64_t list = br.class_name(slots_mgr_) == "CharacterSelectionManager" ? mem.read<uint64_t>(slots_mgr_ + 0x88) : 0;
@@ -442,7 +443,6 @@ void Session::slots_tick() {
         }
         return;
     }
-    uint64_t c = mem.read<uint64_t>(arr + 0x20); if (!c) return;
     if (!patched && !code_is(false)) { std::fprintf(stderr, "[patch] character screen: this game build differs, the original layout is kept\n"); slots_state_ = -1; return; }
     if (!slots_buf_) slots_buf_ = machine_->alloc(256);
     uint64_t sets[2] = {mem.read<uint64_t>(c + 0x28), mem.read<uint64_t>(c + 0x30)}; if (!sets[0] || !sets[1]) return;
@@ -511,12 +511,15 @@ bool Session::patch_search_due() {
     const std::array<uint64_t, 5> now = {state, br.call_static("Outfit7.Input", "ControllerNavigationGraph", "get_ActiveModal"),
                                          br.call_static("Outfit7.Input", "ControllerNavigationGraph", "get_ActiveState"), uint64_t(win_w_), uint64_t(win_h_)};
     if (now != patch_seen_) { patch_seen_ = now; patch_fresh_ = 10; }   // ten looks, half a second apart
-    const bool running = state && br.class_name(state) == "RunnerState";
-    if (running) patch_input_ = 0;
+    const std::string name = state ? br.class_name(state) : "";
+    const bool running = name == "RunnerState";
+    // Nothing on the character screen is patched from here (slots_tick does it), so clicking through the characters there searches for nothing.
+    const bool characters = name.find("CharacterSelection") != std::string::npos;
+    if (running || characters) patch_input_ = 0;
     if (patch_fresh_ > 0) { patch_fresh_--; return true; }
     if (g_patch_soon > 0) return true;
     if (patch_input_ > 0) { patch_input_--; return true; }
-    return !running && ++patch_idle_ % 4 == 0;
+    return !running && !characters && ++patch_idle_ % 4 == 0;
 }
 void Session::patch_tick() {
     if (!patches_ || !wide_) return;
