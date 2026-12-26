@@ -349,7 +349,8 @@ uint64_t Machine::call(uint64_t fn, std::initializer_list<uint64_t> args) {
     c.restore(st);
     for (;;) {
         const uint64_t from_pc = c.pc();
-        halt_ = Halt::None; c.run();
+        halt_ = Halt::None;
+        if (g_prof.on) { const int64_t t0 = real_steady(); c.run(); if (size_t(cur_) >= run_ns_.size()) run_ns_.resize(size_t(cur_) + 1); run_ns_[size_t(cur_)] += real_steady() - t0; } else c.run();
         if (!null_reported_) {
             const uint64_t at = c.pc(); ran_[ran_n_++ % 24] = {cur_, int(halt_), from_pc, at, c.reg(30), c.sp()};
             if (at < 0x1000 && halt_ != Halt::Sentinel) report_null_pc();
