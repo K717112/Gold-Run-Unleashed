@@ -14,6 +14,7 @@
 #include <vector>
 
 namespace gru {
+struct GameSettingsRow { std::string title; bool header = false; bool checked = false; };
 
 struct SessionOptions {
     std::string lib_dir;    // folder with libil2cpp.so, libmain.so, libunity.so (extracted from the player's APK)
@@ -40,6 +41,8 @@ public:
     void highlight_tick();    // before each frame: keep the focus outline on the item the game has focused
     void clear_highlight();   // the mouse took over: nothing is highlighted by the keyboard any more
     bool in_run();
+    void game_settings_tick(const std::vector<GameSettingsRow>& rows);   // our rows on the game's Settings page
+    int game_settings_click(float nx, float ny) const;                   // which of our rows is under this point (0..1), or -1
     bool dev_activate(const std::string& name);   // development aid
     bool dump_ui_tree(const std::string& full_class_name);   // development aid
     std::string presence_score();   // for Discord: "Score: 5,234,323 (x57)" while in a run, else empty
@@ -108,7 +111,7 @@ private:
     std::unique_ptr<Jvm> jvm_;
     void outline_off();
     bool outline_update(uint64_t tr, uint64_t g);
-    std::vector<std::array<float, 4>> hover_rects_;
+    std::vector<std::array<float, 4>> hover_rects_, settings_rects_; bool settings_made_ = false;
     int esc_recent_ = 0;   // frames since Esc was pressed outside a run (the exit dialog may be open)
     int quit_in_ = 0;   // frames until the window is closed after the exit dialog's Yes
     int hl_node_ = 0;   // instance id of the focused node, so the same item is never re-applied

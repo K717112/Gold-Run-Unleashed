@@ -879,6 +879,51 @@ bool Session::dump_ui_tree(const std::string& full_arg) {
     for (int nth = 0; nth < 24; nth++) { const uint64_t obj = find_active(br, *machine_, ns.c_str(), cls.c_str(), nth); if (!obj) break; std::fprintf(stderr, "[ui-tree] ---- instance %d\n", nth); walk(br.call_method(obj, "get_transform"), 0); }
     return true;
 }
+// Our rows on the game's own "Settings" page (the one with Music and Sound Effects): copies of its checkmark rows, added below them. The game does not know about them, so a click on
+// one is taken by us (game_settings_click) and the tick shown here is set from what the player passes in. Nothing is kept between ticks except where the rows are on screen.
+void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
+    Il2cppBridge br(*machine_); auto& mem = machine_->mem(); settings_rects_.clear();
+    const uint64_t cell = find_active(br, *machine_, "Outfit7.TalkingTomGoldRun.UI", "CheckmarkCellController"); if (!cell) { settings_made_ = false; return; }
+    const uint64_t cell_t = br.call_method(cell, "get_transform"), wrap_t = cell_t ? br.call_method(cell_t, "get_parent") : 0, content = wrap_t ? br.call_method(wrap_t, "get_parent") : 0; if (!content) return;
+    auto str = [&](uint64_t v) { std::string out; if (!v) return out; const int n = mem.read<int32_t>(v + 0x10); for (int i = 0; i < n && i < 80; i++) { const uint16_t c = mem.read<uint16_t>(v + 0x14 + 2 * i); out += c < 128 ? char(c) : '?'; } return out; };
+    if (!patch_buf_) patch_buf_ = machine_->alloc(64);
+    const uint64_t idx = patch_buf_;
+    auto count = [&](uint64_t t) { const uint64_t b = br.call_method(t, "get_childCount"), q = b ? br.unbox(b) : 0; return q ? mem.read<int32_t>(q) : 0; };
+    auto child = [&](uint64_t t, int i) { mem.write<int32_t>(idx, i); return br.call_method(t, "GetChild", {idx}); };
+    auto name_of = [&](uint64_t t) { const uint64_t go = br.call_method(t, "get_gameObject"); return go ? str(br.call_method(go, "get_name")) : std::string(); };
+    auto make_string = [&](const std::string& t) { static std::map<std::string, uint64_t> made; auto& b = made[t]; if (!b) b = machine_->alloc_cstr(t.c_str()); return br.call_raw("il2cpp_string_new", {b}); };
+    auto set_active = [&](uint64_t t, bool on) { const uint64_t go = t ? br.call_method(t, "get_gameObject") : 0; if (!go) return; mem.write<uint8_t>(idx + 16, on ? 1 : 0); br.call_method(go, "SetActive", {idx + 16}); };
+    auto find_child = [&](uint64_t t, const char* path) { return br.call_method(t, "Find", {make_string(path)}); };
+    // which of our rows are already there, by name
+    std::vector<uint64_t> mine(rows.size(), 0); int total = count(content);
+    for (int i = 0; i < total && i < 60; i++) { const uint64_t c = child(content, i); const std::string n = c ? name_of(c) : ""; if (n.rfind("GRU_row_", 0) == 0) { const size_t k = size_t(std::atoi(n.c_str() + 8)); if (k < mine.size()) mine[k] = c; } }
+    const uint64_t obj = br.klass("UnityEngine", "Object"), inst = obj ? br.method(obj, "Instantiate", 1) : 0; if (!inst) return;
+    // the text of a row: the title's text component, whichever kind of text this game uses
+    static const char* kText[][2] = {{"TMPro", "TextMeshProUGUI"}, {"UnityEngine.UI", "Text"}};
+    auto set_title = [&](uint64_t wrapper_t, const std::string& title) {
+        const uint64_t tt = find_child(wrapper_t, "CheckmarkCell(Clone)/txt_title"); const uint64_t go = tt ? br.call_method(tt, "get_gameObject") : 0; if (!go) return false;
+        for (auto& k : kText) { const uint64_t cls = br.klass(k[0], k[1]); const uint64_t comp = cls ? br.call_method(go, "GetComponent", {br.type_object(cls)}) : 0; if (comp) { br.call_method(comp, "set_text", {make_string(title)}); return true; } }
+        return false; };
+    for (size_t i = 0; i < rows.size(); i++) {
+        if (!mine[i]) {   // not there yet: a copy of the first checkmark row, put last in the list
+            const uint64_t wrapper_go = br.call_method(wrap_t, "get_gameObject"); const uint64_t copy = wrapper_go ? br.invoke(inst, 0, {wrapper_go}) : 0; const uint64_t ct = copy ? br.call_method(copy, "get_transform") : 0; if (!ct) return;
+            mem.write<uint64_t>(idx + 8, 0); mem.write<uint8_t>(idx + 16, 0);   // SetParent(parent, worldPositionStays = false)
+            uint64_t sp[2] = {content, idx + 16}; br.call_method(ct, "SetParent", {sp[0], sp[1]}); br.call_method(ct, "SetAsLastSibling");
+            const uint64_t cgo = br.call_method(ct, "get_gameObject"); if (cgo) br.call_method(cgo, "set_name", {make_string("GRU_row_" + std::to_string(i))});
+            mine[i] = ct; std::fprintf(stderr, "[settings] added row %zu: %s\n", i, rows[i].title.c_str()); }
+        const uint64_t wt = mine[i];
+        set_title(wt, rows[i].title);
+        const uint64_t btn = find_child(wt, "CheckmarkCell(Clone)/btn_cellButton"), tick = find_child(wt, "CheckmarkCell(Clone)/btn_cellButton/img_checkmark");
+        if (rows[i].header) set_active(btn, false); else set_active(tick, rows[i].checked);
+        float r[4]; const char* why = ""; const uint64_t bg = find_child(wt, "CheckmarkCell(Clone)/img_background");
+        if (!rows[i].header && bg && project_rect(br, *machine_, bg, 0, r, &why)) { settings_rects_.push_back({r[0], r[1], r[2], r[3]}); } else settings_rects_.push_back({-1, -1, -1, -1});
+    }
+    settings_made_ = true;
+}
+int Session::game_settings_click(float nx, float ny) const {
+    for (size_t i = 0; i < settings_rects_.size(); i++) { const auto& r = settings_rects_[i]; if (r[0] >= 0 && nx >= r[0] && nx <= r[2] && ny >= r[1] && ny <= r[3]) return int(i); }
+    return -1;
+}
 // Development aid (--ui-activate name[@frame]): switches on the first object with this name found under the active canvases (some screens' buttons are hidden on a fresh save).
 bool Session::dev_activate(const std::string& name) {
     Il2cppBridge br(*machine_); auto& mem = machine_->mem(); const uint64_t idx = machine_->alloc(16);
