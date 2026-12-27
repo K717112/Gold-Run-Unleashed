@@ -915,12 +915,14 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
                 const uint64_t dcls = br.klass("Outfit7.UI", "GameActionButton"), destroy = br.method(obj, "Destroy", 1);
                 const uint64_t comp = (bgo && dcls) ? br.call_method(bgo, "GetComponent", {br.type_object(dcls)}) : 0;
                 if (comp && destroy) br.invoke(destroy, 0, {comp}); else std::fprintf(stderr, "[settings] no game button script found on the copy\n"); }
-            {   // the copy takes the first row's exact size, position and scale, so it is laid out the same at any window size
-                static const char* v2[] = {"anchorMin", "anchorMax", "offsetMin", "offsetMax", "pivot", "sizeDelta"};
-                for (const char* n : v2) { const uint64_t g = br.call_method(wrap_t, (std::string("get_") + n).c_str()), q = g ? br.unbox(g) : 0; if (q) { std::memcpy(mem.ptr(idx + 32, 8), mem.ptr(q, 8), 8); br.call_method(ct, (std::string("set_") + n).c_str(), {idx + 32}); } }
-                const uint64_t g = br.call_method(wrap_t, "get_localScale"), q = g ? br.unbox(g) : 0; if (q) { std::memcpy(mem.ptr(idx + 32, 12), mem.ptr(q, 12), 12); br.call_method(ct, "set_localScale", {idx + 32}); } }
             settings_dirty_ = true; mine[i] = ct; std::fprintf(stderr, "[settings] added row %zu: %s\n", i, rows[i].title.c_str()); }
         const uint64_t wt = mine[i];
+        {   // our row takes the first row's size and scale, every time: the game lays its page out again when it is scaled for a wide window
+            static const char* v2[] = {"anchorMin", "anchorMax", "pivot", "sizeDelta"}; bool changed = false;
+            for (const char* n : v2) { const uint64_t g = br.call_method(wrap_t, (std::string("get_") + n).c_str()), q = g ? br.unbox(g) : 0, h = br.call_method(wt, (std::string("get_") + n).c_str()), r = h ? br.unbox(h) : 0; if (!q || !r) continue; if (std::memcmp(mem.ptr(q, 8), mem.ptr(r, 8), 8) != 0) { std::memcpy(mem.ptr(idx + 32, 8), mem.ptr(q, 8), 8); br.call_method(wt, (std::string("set_") + n).c_str(), {idx + 32}); changed = true; } }
+            const uint64_t g = br.call_method(wrap_t, "get_localScale"), q = g ? br.unbox(g) : 0, h = br.call_method(wt, "get_localScale"), r = h ? br.unbox(h) : 0;
+            if (q && r && std::memcmp(mem.ptr(q, 12), mem.ptr(r, 12), 12) != 0) { std::memcpy(mem.ptr(idx + 32, 12), mem.ptr(q, 12), 12); br.call_method(wt, "set_localScale", {idx + 32}); changed = true; }
+            if (changed) settings_dirty_ = true; }
         set_title(wt, rows[i].title, rows[i].header);
         const uint64_t btn = find_child(wt, "CheckmarkCell(Clone)/btn_cellButton"), tick = find_child(wt, "CheckmarkCell(Clone)/btn_cellButton/img_checkmark");
         if (rows[i].header) { set_active(btn, false); set_active(find_child(wt, "CheckmarkCell(Clone)/img_background"), false); } else set_active(tick, rows[i].checked);
