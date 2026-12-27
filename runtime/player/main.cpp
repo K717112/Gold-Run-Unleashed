@@ -7,6 +7,7 @@
 #include "gru/vk.h"
 #include "gru/session.h"
 #include "gru/discord.h"
+#include "controls.h"
 #include "gru/events.h"
 #include "gru/links.h"
 #include "gru/prof.h"
@@ -39,9 +40,12 @@
 namespace {
 std::atomic<bool> g_quit{false}, g_asking{false};   // g_asking: the error box is open, so no frames finish
 struct Args {
+    std::string controls;   // settings/controls.json: the keys and buttons the player chose
     int fps = 60;   // frame-rate limit, 0 = none
     gru::SessionOptions opt; std::string backend = "d3d11"; int headless_frames = 0, shot_every = 0, tap_at = -1; float tap_x = 0, tap_y = 0; std::string shot, log, cache; bool audio = true, debug = false; std::string aa = "off", script, il2cpp_find, il2cpp_eval, icon, loading; float render_scale = 1.0f; std::string window_mode = "windowed"; bool debug_menu = false; bool discord = false; std::string discord_id; bool free_window = false, widescreen = false, widescreen_patches = false;
 };
+
+gru_controls::Controls g_controls = gru_controls::defaults();   // the keys and buttons the player chose (settings/controls.json); the defaults when there is no file
 
 gru::Offer offer(const std::string& s) { return s == "ask" ? gru::Offer::Ask : s == "give" ? gru::Offer::Give : gru::Offer::Off; }
 
@@ -51,7 +55,7 @@ std::string read_text(const std::string& path) { std::ifstream f(path, std::ios:
 bool parse(int argc, char** argv, Args& a) {
     for (int i = 1; i < argc; i++) {
         std::string k = argv[i]; auto val = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
-        if (k == "--libs") a.opt.lib_dir = val(); else if (k == "--data") a.opt.data_dir = val(); else if (k == "--user") a.opt.user_dir = val();
+        if (k == "--controls") a.controls = val(); else if (k == "--libs") a.opt.lib_dir = val(); else if (k == "--data") a.opt.data_dir = val(); else if (k == "--user") a.opt.user_dir = val();
         else if (k == "--width") a.opt.width = std::atoi(val().c_str()); else if (k == "--height") a.opt.height = std::atoi(val().c_str()); else if (k == "--apk") a.opt.apk_path = val(); else if (k == "--assets") a.opt.assets_path = val(); else if (k == "--backend") a.backend = val(); else if (k == "--headless") a.headless_frames = std::atoi(val().c_str()); else if (k == "--shot") { a.shot = val(); a.shot_every = std::atoi(val().c_str()); } else if (k == "--tap") std::sscanf(val().c_str(), "%d:%f:%f", &a.tap_at, &a.tap_x, &a.tap_y); else if (k == "--debug") a.debug = true; else if (k == "--debug-menu") a.debug_menu = true; else if (k == "--discord") a.discord = true; else if (k == "--discord-id") a.discord_id = val(); else if (k == "--icon") a.icon = val(); else if (k == "--loading") a.loading = val(); else if (k == "--no-city-snow") a.opt.city_snow = false; else if (k == "--cache") a.opt.cache_dir = val(); else if (k == "--render-scale") a.render_scale = float(std::atof(val().c_str())); else if (k == "--aa") a.aa = val(); else if (k == "--script") a.script = val(); else if (k == "--il2cpp-find") a.il2cpp_find = val(); else if (k == "--il2cpp-eval") a.il2cpp_eval = val(); else if (k == "--log") a.log = val(); else if (k == "--no-audio") a.audio = false;
         else if (k == "--fps") { int f = std::atoi(val().c_str()); a.fps = (f <= 0 || f > 120) ? 120 : f; } else if (k == "--window-mode") a.window_mode = val(); else if (k == "--free") a.free_window = true; else if (k == "--widescreen") a.widescreen = true; else if (k == "--widescreen-patches") a.widescreen_patches = true; else if (k == "--ads") gru::g_offers.ads = offer(val()); else if (k == "--purchases") gru::g_offers.purchases = offer(val()); else if (k == "--event-plan") a.opt.event_plan = read_text(val());
         else { std::fprintf(stderr, "unknown option %s\n", k.c_str()); return false; }
@@ -166,12 +170,12 @@ static void poll_pad(bool in_run) {
         else if (now_down && now - held_since[d] > 400 && now - last_fire[d] > 130 && !in_run) { push(dirkind[d]); last_fire[d] = now; }   // held keys repeat in menus; a run takes one move per press
     }
     auto pressed = [&](WORD b) { return (s.buttons & b) && !(prev.buttons & b); };
-    if (pressed(0x1000)) push(in_run ? 105 : 104);                 // A
-    if (pressed(0x2000) || pressed(0x0010)) push(110);             // B, Start
-    if (pressed(0x4000)) push(in_run ? 109 : 115);                 // X
-    if (pressed(0x8000)) push(108);                                // Y
-    if (pressed(0x0100)) push(106);                                // LB
-    if (pressed(0x0200)) push(107);                                // RB
+    static const int kind_of[gru_controls::kActionCount] = {0, 0, 0, 0, 0, 110, 106, 107, 108, 0};
+    for (int a = gru_controls::JumpSelect; a < gru_controls::kActionCount; a++) {
+        bool hit = false; for (int slot = 0; slot < 2; slot++) { const int m = g_controls.b[a].pads[slot]; if (m && pressed(WORD(m))) hit = true; }
+        if (!hit) continue;
+        push(a == gru_controls::JumpSelect ? (in_run ? 105 : 104) : a == gru_controls::HitRobber ? (in_run ? 109 : 115) : kind_of[a]);
+    }
     prev = s;
 }
 bool g_mouse_down = false; std::atomic<int> g_w{540}, g_h{960};   // g_w, g_h: the size the game draws at (input is mapped onto it)
@@ -311,8 +315,8 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             if (wp == VK_F8) { push(113); return 0; }
             if (wp == VK_F7) { push(114); return 0; }
             if (wp == VK_F11 || (wp == VK_RETURN && (GetKeyState(VK_MENU) & 0x8000))) { set_fullscreen(!g_fullscreen); return 0; }
-            if (wp == VK_ESCAPE) { push(110); return 0; }
-            switch (wp) { case 'A': case VK_LEFT: push(100); break; case 'D': case VK_RIGHT: push(101); break; case 'W': case VK_UP: push(102); break; case VK_SPACE: push(105); break; case 'Q': push(106); break; case 'E': push(107); break; case 'H': push(108); break; case 'R': push(109); break; case 'B': push(115); break; case VK_RETURN: push(104); break; case 'S': case VK_DOWN: push(103); break; }
+            { static const int kind_of[gru_controls::kActionCount] = {100, 101, 102, 103, 130, 110, 106, 107, 108, 131};   // 130 and 131 depend on whether a run is going; the game loop settles them
+              const int act = gru_controls::action_for_key(g_controls, int(wp)); if (act >= 0) push(kind_of[act]); }
             return 0; }
         case WM_CHAR: push(120, float(wp)); return 0;   // for a text field; ignored otherwise
         case WM_GETMINMAXINFO: { auto* mm = reinterpret_cast<MINMAXINFO*>(lp); RECT fr{0, 0, 320, int(320 / (g_free ? 1.0 : g_ratio) * (g_free ? 0.5625 : 1.0))}; if (g_free) fr.bottom = 180; AdjustWindowRect(&fr, windowed_style(), FALSE); mm->ptMinTrackSize.x = fr.right - fr.left; mm->ptMinTrackSize.y = fr.bottom - fr.top; return 0; }
@@ -359,6 +363,7 @@ int main(int argc, char** argv) {
     if (std::getenv("GRU_HOSTPROF")) { signal(SIGPROF, hp_handler); itimerval t{{0, 1000}, {0, 1000}}; setitimer(ITIMER_PROF, &t, nullptr); std::atexit(hp_dump); }
 #endif
     Args a; if (!parse(argc, argv, a)) return 2;
+    if (!a.controls.empty()) { g_controls = gru_controls::load(a.controls); if (!gru_controls::is_default(g_controls)) std::fprintf(stderr, "[input] custom keys and buttons loaded from %s\n", a.controls.c_str()); }
     start_logging(a);
     // Native OpenGL needs a 4.3 core context. When the PC cannot give one the game starts on Direct3D 11 instead; the log says so, and so does the window title.
     std::string fallback_note;
@@ -486,7 +491,8 @@ int main(int argc, char** argv) {
             std::vector<Input> in; { std::lock_guard<std::mutex> l(g_mu); in.swap(g_inputs); }
             auto running = [&] { return session.in_run() && !session.run_paused(); };   // a paused run is a menu: the keys then navigate it
             if (g_debug_menu) menu_input(in, running, [&] { session.toggle_pause(); });
-            for (auto& e : in) { if (e.kind == -2 || e.kind == -1) std::fprintf(stderr, "[window] focus %s at frame %ld\n", e.kind == -2 ? "gained" : "lost", frames); if (e.kind == -2) { g_focused = true; session.set_focus(true); } else if (e.kind == -1) { g_focused = false; session.set_focus(false); } else if (e.kind == 120) session.type(uint32_t(e.x)); else if (e.kind >= 100 && e.kind <= 110 && session.typing()) {} else if (e.kind == 110) session.escape(); else if (e.kind == 115) session.garage_action(); else if (e.kind == 112 && g_debug) session.ui_probe(); else if (e.kind == 113 && g_debug) session.input_probe(); else if (e.kind == 114 && g_debug) session.garage_probe(); else if (e.kind == 111 && g_debug) { char ts[40]; std::time_t t = std::time(nullptr); std::strftime(ts, sizeof ts, "%Y-%m-%d_%H-%M-%S", std::localtime(&t)); gru::request_capture(300, g_capture_dir + "/" + ts); } else if (e.kind >= 200) {   // mouse
+            for (auto& e : in) { if (e.kind == 130) e.kind = running() ? 105 : 104; else if (e.kind == 131) e.kind = running() ? 109 : 115;   // jump / select and hit robber / action depend on the moment
+                if (e.kind == -2 || e.kind == -1) std::fprintf(stderr, "[window] focus %s at frame %ld\n", e.kind == -2 ? "gained" : "lost", frames); if (e.kind == -2) { g_focused = true; session.set_focus(true); } else if (e.kind == -1) { g_focused = false; session.set_focus(false); } else if (e.kind == 120) session.type(uint32_t(e.x)); else if (e.kind >= 100 && e.kind <= 110 && session.typing()) {} else if (e.kind == 110) session.escape(); else if (e.kind == 115) session.garage_action(); else if (e.kind == 112 && g_debug) session.ui_probe(); else if (e.kind == 113 && g_debug) session.input_probe(); else if (e.kind == 114 && g_debug) session.garage_probe(); else if (e.kind == 111 && g_debug) { char ts[40]; std::time_t t = std::time(nullptr); std::strftime(ts, sizeof ts, "%Y-%m-%d_%H-%M-%S", std::localtime(&t)); gru::request_capture(300, g_capture_dir + "/" + ts); } else if (e.kind >= 200) {   // mouse
                 static float mx = 0, my = 0; static bool left = false, down_in_run = false; static int said = 0;
                 if (e.kind == 200) { g_ptr_x = e.x; g_ptr_y = e.y; g_ptr_dirty = true; if (e.x != mx || e.y != my) session.clear_highlight(); mx = e.x; my = e.y; if (!left && !running()) session.mouse(gru::kActionHoverMove, mx, my, 0); }   // a held-button drag is never sent, and the release lands where the press did: the game can never see a swipe
                 else if (e.kind == 201) { mx = e.x; my = e.y; left = true; g_down_x = int(mx); g_down_y = int(my); down_in_run = running() && !session.ui_button_at(mx / std::max(1.f, float(g_w)), my / std::max(1.f, float(g_h))); { static int n = 0; if (n++ < 200) std::fprintf(stderr, "[input] click at %.0f,%.0f%s\n", mx, my, down_in_run ? " (in a run, not on a button: only hits the robber)" : ""); } session.clear_highlight();

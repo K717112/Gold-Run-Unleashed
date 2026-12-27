@@ -135,8 +135,8 @@ if(GRU_WEBP_INC AND GRU_WEBP_LIB)   # the launch screen logos are WebP files ins
 endif()
 target_compile_definitions(gru_player PRIVATE GRU_HAVE_RLOTTIE)
 target_link_libraries(gru_player PRIVATE rlottie)
-target_include_directories(gru_player PRIVATE ${rlottie_SOURCE_DIR}/inc ${miniaudio_SOURCE_DIR} ${stb_SOURCE_DIR})
-target_link_libraries(gru_player PRIVATE gru_loader)
+target_include_directories(gru_player PRIVATE ${CMAKE_SOURCE_DIR}/shared ${rlottie_SOURCE_DIR}/inc ${miniaudio_SOURCE_DIR} ${stb_SOURCE_DIR})
+target_link_libraries(gru_player PRIVATE gru_loader nlohmann_json::nlohmann_json)
 if(WIN32)
   set_target_properties(gru_player PROPERTIES OUTPUT_NAME "GoldRun")
   if(TRUE)   # the program's name and icon in Task Manager and the taskbar

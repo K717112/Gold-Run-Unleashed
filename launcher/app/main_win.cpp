@@ -8,6 +8,7 @@
 #include "mods.h"
 #include "rewards_win.h"
 #include "backups_win.h"
+#include "controls_win.h"
 #include "worlds_win.h"
 #include "assets.h"
 #include "saves.h"
@@ -42,7 +43,7 @@ using namespace gru_launcher;
 namespace {
 enum Id { kTabHome = 90, kTabOptions, kTabPatches, kTabEvents, kTabAssets, kTabMods, kTabCreator,
           kInstall = 100, kPlay, kApi, kRatio, kMode, kScale, kRender, kAA, kVsync, kWide, kWidePatches, kFps, kDebug, kDiscord, kPurchases, kAds, kTheme, kAccent, kImportMod, kRemoveMod, kModUp, kModDown, kOpenFolder, kOpenLogs, kInvite, kOpenMods, kOpenDev,
-          kModsEmpty, kModsHint, kStatus, kDetail, kProgress, kModList, kName, kModId, kAuthor, kDescription, kCreate, kCreateResult, kUpdate, kUpdateText, kReloadAssets, kCarnival, kFireworks, kCheckUpdate, kVersion, kPopInstall, kPopLater, kPopIgnore, kPopNotes, kPopTitle, kPopInfo, kAutoUpdate, kChannel, kBackups, kMainEvent, kTrackEvent, kMeowathon, kRoad, kMainDays, kTrackDays, kMeowathonDays, kRoadDays, kMainEnds, kTrackEnds, kMeowathonEnds, kRoadEnds, kRewards, kRestartEvents, kSoccer, kOffer, kOutfits = kOffer + 4, kArena, kCity, kQuestItems, kSideMode, kSideEdit, kAssetList, kAddAssets, kRemoveAssets, kAssetNote, kAssetPicks, kSideWorld, kSideWorldEnd = kSideWorld + 20, kDebugMenu, kHeading = 1 };
+          kModsEmpty, kModsHint, kStatus, kDetail, kProgress, kModList, kName, kModId, kAuthor, kDescription, kCreate, kCreateResult, kUpdate, kUpdateText, kReloadAssets, kCarnival, kFireworks, kCheckUpdate, kVersion, kPopInstall, kPopLater, kPopIgnore, kPopNotes, kPopTitle, kPopInfo, kAutoUpdate, kChannel, kBackups, kMainEvent, kTrackEvent, kMeowathon, kRoad, kMainDays, kTrackDays, kMeowathonDays, kRoadDays, kMainEnds, kTrackEnds, kMeowathonEnds, kRoadEnds, kRewards, kRestartEvents, kSoccer, kOffer, kOutfits = kOffer + 4, kArena, kCity, kQuestItems, kSideMode, kSideEdit, kAssetList, kAddAssets, kRemoveAssets, kAssetNote, kAssetPicks, kSideWorld, kSideWorldEnd = kSideWorld + 20, kDebugMenu, kHeading = 1, kControls};
 constexpr UINT WM_ASSETS_PROGRESS = WM_APP + 8, WM_ASSETS_DONE = WM_APP + 9;
 constexpr UINT WM_INSTALL_DONE = WM_APP + 1, WM_INSTALL_PROGRESS = WM_APP + 2, WM_UPDATE_FOUND = WM_APP + 3, WM_UPDATE_PROGRESS = WM_APP + 4, WM_UPDATE_READY = WM_APP + 5, WM_UPDATE_FAILED = WM_APP + 6, WM_UPDATE_CHECKED = WM_APP + 7;
 
@@ -574,6 +575,7 @@ void play() {
         L"\" --cache \"" + g_layout.cache().wstring() + L"\" --apk \"" + g_layout.apk().wstring() + (swapped.empty() ? L"" : L"\" --assets \"" + swapped.wstring()) + L"\" --log \"" + (g_layout.logs() / "player.log").wstring() + L"\" --backend " + widen(g_gfx.api) +
         L" --width " + std::to_wstring(ws.width) + L" --height " + std::to_wstring(ws.height) + L" --aa " + widen(g_gfx.anti_aliasing) + L" --render-scale " + std::to_wstring(g_gfx.render_scale) + L" --fps " + std::to_wstring(g_gfx.frame_limit) + L" --window-mode " + widen(g_gfx.window_mode) + (g_gfx.aspect == Aspect::Unlocked ? L" --free" : L"") + (g_gfx.widescreen ? L" --widescreen" : L"") + (g_gfx.widescreen && g_gfx.widescreen_patches ? L" --widescreen-patches" : L"") + (plan ? L" --event-plan \"" + events_file(g_layout).wstring() + L"\"" : L"") + L" --ads " + widen(g_set.ads) + L" --purchases " + widen(g_set.purchases) + (g_set.debug_console ? L" --debug" : L"") + (icon.empty() ? L"" : L" --icon \"" + icon.wstring() + L"\"") + (loading.empty() ? L"" : L" --loading \"" + loading.wstring() + L"\"") + (city_has_snow(g_layout, g_assets) ? L"" : L" --no-city-snow");
     if (g_set.debug_menu) cmd += L" --debug-menu";
+    { const std::filesystem::path controls = g_layout.settings() / "controls.json"; std::error_code none; if (std::filesystem::exists(controls, none)) cmd += L" --controls \"" + controls.wstring() + L"\""; }
     if (kDiscordReady && g_set.discord_presence) cmd += L" --discord";
     { std::error_code none; std::filesystem::remove(g_layout.cache() / L"before-cheats.zip", none); }   // left by builds that backed up for the debug menu
     STARTUPINFOW si{sizeof si}; PROCESS_INFORMATION pi{};
@@ -622,6 +624,11 @@ void import_saves_ui(HWND owner) {
     MessageBoxW(owner, replaces ? (L"Your saves were imported. The previous ones were kept in\n\n" + copy.wstring()).c_str() : L"Your saves were imported.", L"Import saves", MB_ICONINFORMATION);
 }
 
+void controls_ui() {
+    const std::filesystem::path file = g_layout.settings() / "controls.json"; gru_controls::Controls c = gru_controls::load(file);
+    if (!edit_controls(window_look(), c)) return;
+    std::string error; if (!gru_controls::save(file, c, error)) MessageBoxW(g_win, widen("The controls could not be saved: " + error + ".").c_str(), L"Controls", MB_ICONWARNING);
+}
 void backups_ui() { show_backups(window_look(), g_layout, {saves_free, export_saves_ui, import_saves_ui}); }
 
 void load_banner() {
@@ -754,6 +761,7 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             else if (id == kAssetList && code == LBN_SELCHANGE) show_reload();
             else if (id == kRestartEvents && code == BN_CLICKED) restart_events_ui();
             else if (id == kBackups && code == BN_CLICKED) backups_ui();
+            else if (id == kControls && code == BN_CLICKED) controls_ui();
             else if (id == kOpenLogs) ShellExecuteW(h, L"open", g_layout.logs().c_str(), nullptr, nullptr, SW_SHOW);
             else if (id == kModUp && code == BN_CLICKED) shift_mod(selected_mod(), -1);
             else if (id == kModDown && code == BN_CLICKED) shift_mod(selected_mod(), 1);
@@ -845,6 +853,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     { static const int caps[] = {30, 60, 90, 120}; int fi = 1, best = 1 << 30;   // the closest listed limit to what is saved (0 = no limit)
       for (int i = 0; i < 4; i++) { int d = std::abs(caps[i] - (g_gfx.frame_limit == 0 ? 120 : g_gfx.frame_limit)); if (d < best) { best = d; fi = i; } }
       label(1, L"FPS cap", lx, gy, 104); combo(1, kFps, lx + cb, gy, cwid, {L"30 FPS", L"60 FPS (default)", L"90 FPS", L"120 FPS"}, fi); }
+    heading(1, L"CONTROLS", lx, y + 280, 270); button(1, L"Change keys and buttons...", lx, y + 306, 220, 30, kControls);
     int oy = y;
     if (kShowUnfinished) check(1, L"Vertical sync", lx, y + 270, 270, kVsync, g_gfx.vsync);
     if (kShowUnfinished || kDiscordReady) {
