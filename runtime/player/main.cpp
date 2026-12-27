@@ -141,7 +141,7 @@ template <class Running, class Pause> void menu_input(std::vector<Input>& in, Ru
 // Xbox controllers through XInput (loaded on demand, so a PC without it just has no pad). The pad is turned into the same events the keyboard makes, which the game's own
 // controller input already understands: D-pad and left stick move, A confirms (jumps in a run), B / Start go back or pause, X hits the robber in a run (garage action in menus),
 // Y buys the head start, LB / RB switch tabs. Held directions repeat like held keys do.
-struct PadState { WORD buttons = 0; short lx = 0, ly = 0; };
+struct PadState { int buttons = 0; short lx = 0, ly = 0; };
 static bool read_pad(PadState& out) {
     struct XS { DWORD packet; WORD buttons; BYTE lt, rt; SHORT lx, ly, rx, ry; };
     typedef DWORD (WINAPI *GetStateFn)(DWORD, XS*);
@@ -149,13 +149,13 @@ static bool read_pad(PadState& out) {
     if (!fn) return false;
     static ULONGLONG next_probe = 0; static DWORD slot = 0; const ULONGLONG now = GetTickCount64();
     XS st{}; if (now < next_probe && slot == 0xFFFFFFFF) return false;
-    for (DWORD i = 0; i < 4; i++) if (fn(i, &st) == 0) { slot = i; out.buttons = st.buttons; out.lx = st.lx; out.ly = st.ly; return true; }
+    for (DWORD i = 0; i < 4; i++) if (fn(i, &st) == 0) { slot = i; out.buttons = st.buttons | (st.lt > 85 ? gru_controls::kLT : 0) | (st.rt > 85 ? gru_controls::kRT : 0); out.lx = st.lx; out.ly = st.ly; return true; }
     slot = 0xFFFFFFFF; next_probe = now + 1500; return false;   // no pad: look again every second or so (asking an empty slot is slow)
 }
 static void poll_pad(bool in_run) {
     static PadState prev; static ULONGLONG held_since[8] = {}, last_fire[8] = {}; static bool had = false;
     PadState s; if (!read_pad(s)) { if (had) { had = false; prev = PadState(); std::fprintf(stderr, "[input] gamepad disconnected\n"); } return; } if (!had) std::fprintf(stderr, "[input] gamepad connected\n"); had = true;
-    static int said = 0; if (said < 40 && (s.buttons != prev.buttons)) { said++; std::fprintf(stderr, "[input] gamepad buttons 0x%04x stick %d,%d%s\n", s.buttons, s.lx, s.ly, in_run ? " (in a run)" : ""); }
+    static int said = 0; if (said < 40 && (s.buttons != prev.buttons)) { said++; std::fprintf(stderr, "[input] gamepad buttons 0x%05x stick %d,%d%s\n", s.buttons, s.lx, s.ly, in_run ? " (in a run)" : ""); }
     const ULONGLONG now = GetTickCount64();
     // the stick counts as one direction at a time, the one it leans furthest into: a left / right push that drifts a little upwards no longer jumps.
     // Vertical needs a firmer push (and clearly more than the sideways part) than horizontal.
@@ -169,10 +169,10 @@ static void poll_pad(bool in_run) {
         if (now_down && !was) { push(dirkind[d]); held_since[d] = last_fire[d] = now; }
         else if (now_down && now - held_since[d] > 400 && now - last_fire[d] > 130 && !in_run) { push(dirkind[d]); last_fire[d] = now; }   // held keys repeat in menus; a run takes one move per press
     }
-    auto pressed = [&](WORD b) { return (s.buttons & b) && !(prev.buttons & b); };
+    auto pressed = [&](int b) { return (s.buttons & b) && !(prev.buttons & b); };
     static const int kind_of[gru_controls::kActionCount] = {0, 0, 0, 0, 0, 110, 106, 107, 108, 0};
     for (int a = gru_controls::JumpSelect; a < gru_controls::kActionCount; a++) {
-        bool hit = false; for (int slot = 0; slot < 2; slot++) { const int m = g_controls.b[a].pads[slot]; if (m && pressed(WORD(m))) hit = true; }
+        bool hit = false; for (int slot = 0; slot < 2; slot++) { const int m = g_controls.b[a].pads[slot]; if (m && pressed(m)) hit = true; }
         if (!hit) continue;
         push(a == gru_controls::JumpSelect ? (in_run ? 105 : 104) : a == gru_controls::HitRobber ? (in_run ? 109 : 115) : kind_of[a]);
     }

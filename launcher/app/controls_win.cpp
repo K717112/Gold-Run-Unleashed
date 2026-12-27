@@ -12,7 +12,7 @@ bool read_pad(int& buttons) {   // XInput, loaded on demand like the player does
     typedef DWORD(WINAPI * GetStateFn)(DWORD, XS*);
     static GetStateFn fn = [] { for (const wchar_t* n : {L"xinput1_4.dll", L"xinput1_3.dll", L"xinput9_1_0.dll"}) if (HMODULE h = LoadLibraryW(n)) if (auto f = GetProcAddress(h, "XInputGetState")) return reinterpret_cast<GetStateFn>(f); return GetStateFn(nullptr); }();
     if (!fn) return false;
-    for (DWORD i = 0; i < 4; i++) { XS st{}; if (fn(i, &st) == 0) { buttons = st.buttons; return true; } }
+    for (DWORD i = 0; i < 4; i++) { XS st{}; if (fn(i, &st) == 0) { buttons = st.buttons | (st.lt > 85 ? kLT : 0) | (st.rt > 85 ? kRT : 0); return true; } }
     return false;
 }
 
@@ -75,7 +75,7 @@ struct Editor {
         int b = 0; if (!read_pad(b)) return;
         const int fresh = b & ~pad_before; pad_before = b; if (!fresh) return;
         const int a = (capture - kCell) / 4, col = (capture - kCell) % 4 - 2;
-        for (int bit = 1; bit <= 0x8000; bit <<= 1) if (fresh & bit) {
+        for (int bit = 1; bit <= kRT; bit <<= 1) if (fresh & bit) {
             if (bit == kDpadUp || bit == kDpadDown || bit == kDpadLeft || bit == kDpadRight) { say("The D-pad always moves and cannot be changed."); return; }
             if (!valid_pad(bit)) continue;
             const int took = assign_pad(c, a, col, bit); stop_capture(); assigned(took, a); return;

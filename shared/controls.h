@@ -25,7 +25,8 @@ inline const ActionInfo* actions() {
 
 // XInput button masks
 enum : int { kDpadUp = 0x0001, kDpadDown = 0x0002, kDpadLeft = 0x0004, kDpadRight = 0x0008, kStart = 0x0010, kBackBtn = 0x0020, kLeftStick = 0x0040, kRightStick = 0x0080,
-             kLB = 0x0100, kRB = 0x0200, kA = 0x1000, kB = 0x2000, kX = 0x4000, kY = 0x8000 };
+             kLB = 0x0100, kRB = 0x0200, kA = 0x1000, kB = 0x2000, kX = 0x4000, kY = 0x8000,
+             kLT = 0x10000, kRT = 0x20000 };   // the triggers are not buttons in XInput; the player and launcher add these two bits when a trigger is pressed more than about a third of the way
 
 struct Binding { int keys[2] = {0, 0}; int pads[2] = {0, 0}; };   // keys: Windows virtual-key codes; pads: XInput button masks; 0 = nothing
 struct Controls { Binding b[kActionCount]; };
@@ -50,7 +51,7 @@ inline bool is_default(const Controls& c) {
 // Keys that keep their own job in the player (debug menu, screenshots, fullscreen ...) or are modifiers.
 inline bool reserved_key(int vk) { return vk == 0x70 || (vk >= 0x76 && vk <= 0x78) || vk == 0x7A || vk == 0x7B || vk == 0x10 || vk == 0x11 || vk == 0x12 || vk == 0x5B || vk == 0x5C || vk == 0x5D || vk == 0x14; }
 inline bool valid_key(int vk) { return vk > 0 && vk < 0xFF && !reserved_key(vk); }
-inline bool valid_pad(int m) { return m == kStart || m == kBackBtn || m == kLeftStick || m == kRightStick || m == kLB || m == kRB || m == kA || m == kB || m == kX || m == kY; }   // the D-pad stays fixed
+inline bool valid_pad(int m) { return m == kStart || m == kBackBtn || m == kLeftStick || m == kRightStick || m == kLB || m == kRB || m == kLT || m == kRT || m == kA || m == kB || m == kX || m == kY; }   // the D-pad stays fixed
 
 inline int action_for_key(const Controls& c, int vk) {
     for (int i = 0; i < kActionCount; i++) if (vk && (c.b[i].keys[0] == vk || c.b[i].keys[1] == vk)) return i;
@@ -84,7 +85,7 @@ inline std::string key_name(int vk) {
     char b[16]; std::snprintf(b, sizeof b, "Key %d", vk); return b;
 }
 inline std::string pad_name(int m) {
-    switch (m) { case kA: return "A"; case kB: return "B"; case kX: return "X"; case kY: return "Y"; case kLB: return "LB"; case kRB: return "RB"; case kStart: return "Start"; case kBackBtn: return "Back (View)";
+    switch (m) { case kA: return "A"; case kB: return "B"; case kX: return "X"; case kY: return "Y"; case kLB: return "LB"; case kRB: return "RB"; case kLT: return "LT"; case kRT: return "RT"; case kStart: return "Start"; case kBackBtn: return "Back (View)";
         case kLeftStick: return "Left stick click"; case kRightStick: return "Right stick click"; default: return ""; }
 }
 
