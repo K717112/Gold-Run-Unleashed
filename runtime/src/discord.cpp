@@ -22,8 +22,10 @@ using Clock = std::chrono::steady_clock;
 
 // The Application ID of the Discord application whose name Discord shows after "Playing". It is public (it is in every presence a game sends), not a secret.
 constexpr const char* kAppId = "0";
-constexpr const char* kLargeImage = "icon";                  // name of a picture uploaded under Rich Presence > Art Assets; none uploaded: no picture
+constexpr const char* kLargeImage = "gameicon";                  // name of a picture uploaded under Rich Presence > Art Assets; none uploaded: no picture
 constexpr const char* kLargeText = "Gold Run: Unleashed";
+constexpr const char* kSmallImage = "unleashedicon";   // the small picture in the corner of the big one
+constexpr const char* kSmallText = "Gold Run: Unleashed";
 constexpr const char* kGameName = "Gold Run: Unleashed";   // shown as the game name (the Discord application itself cannot have a colon in its name)
 constexpr const char* kButtonLabel = "Join the Discord";
 constexpr const char* kButtonUrl = "https://discord.gg/qMBw89yzd2";
@@ -159,7 +161,7 @@ const char* Discord::text(Presence p) {
 }
 
 std::string Discord::frame_activity(Presence p, const std::string& state, int64_t started, int pid, const std::string& nonce) {
-    json activity = {{"name", kGameName}, {"details", text(p)}, {"timestamps", {{"start", started}}}, {"assets", {{"large_image", kLargeImage}, {"large_text", kLargeText}}},
+    json activity = {{"name", kGameName}, {"details", text(p)}, {"timestamps", {{"start", started}}}, {"assets", {{"large_image", kLargeImage}, {"large_text", kLargeText}, {"small_image", kSmallImage}, {"small_text", kSmallText}}},
                      {"buttons", json::array({{{"label", kButtonLabel}, {"url", kButtonUrl}}})}};
     if (!state.empty()) activity["state"] = state;
     return json{{"cmd", "SET_ACTIVITY"}, {"args", {{"pid", pid}, {"activity", activity}}}, {"nonce", nonce}}.dump();
