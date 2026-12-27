@@ -900,9 +900,9 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
     const uint64_t obj = br.klass("UnityEngine", "Object"), inst = obj ? br.method(obj, "Instantiate", 1) : 0; if (!inst) return;
     // the text of a row: the title's text component, whichever kind of text this game uses
     static const char* kText[][2] = {{"TMPro", "TextMeshProUGUI"}, {"UnityEngine.UI", "Text"}};
-    auto set_title = [&](uint64_t wrapper_t, const std::string& title) {
+    auto set_title = [&](uint64_t wrapper_t, const std::string& title, bool white) {
         const uint64_t tt = find_child(wrapper_t, "CheckmarkCell(Clone)/txt_title"); const uint64_t go = tt ? br.call_method(tt, "get_gameObject") : 0; if (!go) return false;
-        for (auto& k : kText) { const uint64_t cls = br.klass(k[0], k[1]); const uint64_t comp = cls ? br.call_method(go, "GetComponent", {br.type_object(cls)}) : 0; if (comp) { br.call_method(comp, "set_text", {make_string(title)}); return true; } }
+        for (auto& k : kText) { const uint64_t cls = br.klass(k[0], k[1]); const uint64_t comp = cls ? br.call_method(go, "GetComponent", {br.type_object(cls)}) : 0; if (comp) { br.call_method(comp, "set_text", {make_string(title)}); if (white) { float* c = reinterpret_cast<float*>(mem.ptr(idx + 32, 16)); c[0] = c[1] = c[2] = c[3] = 1.f; br.call_method(comp, "set_color", {idx + 32}); } return true; } }
         return false; };
     for (size_t i = 0; i < rows.size(); i++) {
         if (!mine[i]) {   // not there yet: a copy of the first checkmark row, put last in the list
@@ -917,7 +917,7 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
                 if (comp && destroy) br.invoke(destroy, 0, {comp}); else std::fprintf(stderr, "[settings] no game button script found on the copy\n"); }
             mine[i] = ct; std::fprintf(stderr, "[settings] added row %zu: %s\n", i, rows[i].title.c_str()); }
         const uint64_t wt = mine[i];
-        set_title(wt, rows[i].title);
+        set_title(wt, rows[i].title, rows[i].header);
         const uint64_t btn = find_child(wt, "CheckmarkCell(Clone)/btn_cellButton"), tick = find_child(wt, "CheckmarkCell(Clone)/btn_cellButton/img_checkmark");
         if (rows[i].header) { set_active(btn, false); set_active(find_child(wt, "CheckmarkCell(Clone)/img_background"), false); } else set_active(tick, rows[i].checked);
         float r[4]; const char* why = ""; const uint64_t bg = find_child(wt, "CheckmarkCell(Clone)/img_background");
