@@ -922,7 +922,16 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
             for (const char* n : v2) { const uint64_t g = br.call_method(wrap_t, (std::string("get_") + n).c_str()), q = g ? br.unbox(g) : 0, h = br.call_method(wt, (std::string("get_") + n).c_str()), r = h ? br.unbox(h) : 0; if (!q || !r) continue; if (std::memcmp(mem.ptr(q, 8), mem.ptr(r, 8), 8) != 0) { std::memcpy(mem.ptr(idx + 32, 8), mem.ptr(q, 8), 8); br.call_method(wt, (std::string("set_") + n).c_str(), {idx + 32}); changed = true; } }
             const uint64_t g = br.call_method(wrap_t, "get_localScale"), q = g ? br.unbox(g) : 0, h = br.call_method(wt, "get_localScale"), r = h ? br.unbox(h) : 0;
             if (q && r && std::memcmp(mem.ptr(q, 12), mem.ptr(r, 12), 12) != 0) { std::memcpy(mem.ptr(idx + 32, 12), mem.ptr(q, 12), 12); br.call_method(wt, "set_localScale", {idx + 32}); changed = true; }
-            if (changed) settings_dirty_ = true; }
+            if (changed) settings_dirty_ = true;
+            // the title text: the game styles its own rows' text when it builds them (size, margins), so ours takes the first row's
+            const uint64_t ot = find_child(wrap_t, "CheckmarkCell(Clone)/txt_title"), nt = find_child(wt, "CheckmarkCell(Clone)/txt_title");
+            const uint64_t ogo = ot ? br.call_method(ot, "get_gameObject") : 0, ngo = nt ? br.call_method(nt, "get_gameObject") : 0;
+            for (auto& k : kText) { const uint64_t cls = br.klass(k[0], k[1]); if (!cls || !ogo || !ngo) continue; const uint64_t oc = br.call_method(ogo, "GetComponent", {br.type_object(cls)}), nc = br.call_method(ngo, "GetComponent", {br.type_object(cls)}); if (!oc || !nc) continue;
+                static const struct { const char* n; int bytes; } props[] = {{"enableAutoSizing", 1}, {"fontSize", 4}, {"fontSizeMin", 4}, {"fontSizeMax", 4}, {"margin", 16}};
+                for (auto& pr : props) { if (rows[i].header && std::strcmp(pr.n, "fontSize") == 0) continue; const uint64_t g = br.call_method(oc, (std::string("get_") + pr.n).c_str()), q = g ? br.unbox(g) : 0, h = br.call_method(nc, (std::string("get_") + pr.n).c_str()), r = h ? br.unbox(h) : 0; if (!q || !r || !std::memcmp(mem.ptr(q, pr.bytes), mem.ptr(r, pr.bytes), pr.bytes)) continue; std::memcpy(mem.ptr(idx + 32, pr.bytes), mem.ptr(q, pr.bytes), pr.bytes); br.call_method(nc, (std::string("set_") + pr.n).c_str(), {idx + 32}); settings_dirty_ = true; }
+                break; }
+            if (!rows[i].header) { static int shown = 0; float a4[4] = {0}, b4[4] = {0}; const char* w3 = ""; const uint64_t ob = find_child(wrap_t, "CheckmarkCell(Clone)/img_background"), nb = find_child(wt, "CheckmarkCell(Clone)/img_background");
+                if (ob && nb && project_rect(br, *machine_, ob, 0, a4, &w3) && project_rect(br, *machine_, nb, 0, b4, &w3) && shown < 6 && (std::fabs(a4[0] - b4[0]) > 0.01f || std::fabs(a4[2] - b4[2]) > 0.01f)) { shown++; std::fprintf(stderr, "[settings] our row is not where the game's is: ours %.3f %.3f %.3f %.3f, game's %.3f %.3f %.3f %.3f\n", b4[0], b4[1], b4[2], b4[3], a4[0], a4[1], a4[2], a4[3]); } } }
         set_title(wt, rows[i].title, rows[i].header);
         const uint64_t btn = find_child(wt, "CheckmarkCell(Clone)/btn_cellButton"), tick = find_child(wt, "CheckmarkCell(Clone)/btn_cellButton/img_checkmark");
         if (rows[i].header) { set_active(btn, false); set_active(find_child(wt, "CheckmarkCell(Clone)/img_background"), false); } else set_active(tick, rows[i].checked);
