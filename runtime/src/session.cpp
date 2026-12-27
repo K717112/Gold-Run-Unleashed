@@ -923,6 +923,14 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
             const uint64_t g = br.call_method(wrap_t, "get_localScale"), q = g ? br.unbox(g) : 0, h = br.call_method(wt, "get_localScale"), r = h ? br.unbox(h) : 0;
             if (q && r && std::memcmp(mem.ptr(q, 12), mem.ptr(r, 12), 12) != 0) { std::memcpy(mem.ptr(idx + 32, 12), mem.ptr(q, 12), 12); br.call_method(wt, "set_localScale", {idx + 32}); changed = true; }
             if (changed) settings_dirty_ = true;
+            {   // every part inside the row copies the game's row: position, size, anchors, scale
+                static const char* v2b[] = {"anchorMin", "anchorMax", "pivot", "sizeDelta", "anchoredPosition"}; int visited = 0;
+                std::function<void(uint64_t, uint64_t, int)> mirror = [&](uint64_t a, uint64_t b, int depth) {
+                    if (!a || !b || ++visited > 60) return;
+                    for (const char* n : v2b) { const uint64_t g = br.call_method(a, (std::string("get_") + n).c_str()), q = g ? br.unbox(g) : 0, h = br.call_method(b, (std::string("get_") + n).c_str()), r = h ? br.unbox(h) : 0; if (q && r && std::memcmp(mem.ptr(q, 8), mem.ptr(r, 8), 8) != 0) { std::memcpy(mem.ptr(idx + 32, 8), mem.ptr(q, 8), 8); br.call_method(b, (std::string("set_") + n).c_str(), {idx + 32}); settings_dirty_ = true; } }
+                    { const uint64_t g = br.call_method(a, "get_localScale"), q = g ? br.unbox(g) : 0, h = br.call_method(b, "get_localScale"), r = h ? br.unbox(h) : 0; if (q && r && std::memcmp(mem.ptr(q, 12), mem.ptr(r, 12), 12) != 0) { std::memcpy(mem.ptr(idx + 32, 12), mem.ptr(q, 12), 12); br.call_method(b, "set_localScale", {idx + 32}); settings_dirty_ = true; } }
+                    const int na = count(a), nb = count(b); for (int k = 0; k < na && k < nb && depth < 6; k++) { mem.write<int32_t>(idx, k); const uint64_t ca = br.call_method(a, "GetChild", {idx}); mem.write<int32_t>(idx, k); const uint64_t cb = br.call_method(b, "GetChild", {idx}); mirror(ca, cb, depth + 1); } };
+                mirror(find_child(wrap_t, "CheckmarkCell(Clone)"), find_child(wt, "CheckmarkCell(Clone)"), 0); }
             // the title text: the game styles its own rows' text when it builds them (size, margins), so ours takes the first row's
             const uint64_t ot = find_child(wrap_t, "CheckmarkCell(Clone)/txt_title"), nt = find_child(wt, "CheckmarkCell(Clone)/txt_title");
             const uint64_t ogo = ot ? br.call_method(ot, "get_gameObject") : 0, ngo = nt ? br.call_method(nt, "get_gameObject") : 0;
