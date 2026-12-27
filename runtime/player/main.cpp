@@ -530,7 +530,7 @@ int main(int argc, char** argv) {
             // The engine picks texture quality when it starts and sizes some UI from it. Once the game has hidden its loading screen, texture reduction is kept off,
             // and the game stays hidden for a moment longer so the UI is laid out at full size before the player sees it.
             if (gru::g_loading_hidden && hidden_at < 0) { hidden_at = frames; if (a.widescreen) { session.widescreen(true); session.widescreen_patches(a.widescreen_patches); } }
-            if (discord && discord->enabled() && hidden_at >= 0 && frames % 60 == 30) { static const gru::Presence kPhase[] = {gru::Presence::Menus, gru::Presence::Characters, gru::Presence::Run}; discord->set(kPhase[std::clamp(session.presence_phase(), 0, 2)]); }
+            if (discord && discord->enabled() && hidden_at >= 0 && frames % 60 == 30) { static const gru::Presence kPhase[] = {gru::Presence::Menus, gru::Presence::Characters, gru::Presence::Run}; { int ph = std::clamp(session.presence_phase(), 0, 2); discord->set(kPhase[ph], ph == 2 ? session.presence_score() : std::string()); } }
             if (hidden_at >= 0 && a.widescreen_patches && (frames % 30 == 0 || (gru::g_patch_soon > 0 && gru::g_patch_soon-- % 4 == 0))) session.patch_tick();
             if (hidden_at >= 0 && a.widescreen_patches && gru::g_screen_soon > 0 && gru::g_screen_soon-- % 4 == 0) session.event_screens_tick();
             if (hidden_at >= 0 && a.widescreen_patches && (frames % 6 == 3 || session.slots_closed())) session.slots_tick();
@@ -578,7 +578,7 @@ int main(int argc, char** argv) {
     std::thread([&session] { int last = -1, still = 0; for (;;) { std::this_thread::sleep_for(std::chrono::seconds(1)); int f = hl_frame; if (f != last) { last = f; still = 0; continue; } if (++still == 25 || still == 50) { std::fprintf(stderr, "[hang] headless: no frame has finished for %d s\n", still); session.machine().print_threads_unsafe(); session.machine().request_dump(); } } }).detach();
     for (int i = 0; i < (a.headless_frames ? a.headless_frames : 600); i++) {
         hl_frame = i;
-        if (discord && discord->enabled() && i >= 450 && i % 60 == 30) { static const gru::Presence kPhase[] = {gru::Presence::Menus, gru::Presence::Characters, gru::Presence::Run}; discord->set(kPhase[std::clamp(session.presence_phase(), 0, 2)]); }
+        if (discord && discord->enabled() && i >= 450 && i % 60 == 30) { static const gru::Presence kPhase[] = {gru::Presence::Menus, gru::Presence::Characters, gru::Presence::Run}; { int ph = std::clamp(session.presence_phase(), 0, 2); discord->set(kPhase[ph], ph == 2 ? session.presence_score() : std::string()); } }
         if (a.widescreen && i == 450) { session.widescreen(true); session.widescreen_patches(a.widescreen_patches); }
         if (a.widescreen_patches && i > 450 && (i % 30 == 0 || (gru::g_patch_soon > 0 && gru::g_patch_soon-- % 4 == 0))) session.patch_tick();
         if (i > 450 && a.widescreen_patches && gru::g_screen_soon > 0 && gru::g_screen_soon-- % 4 == 0) session.event_screens_tick();

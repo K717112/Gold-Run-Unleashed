@@ -33,6 +33,18 @@ std::vector<uint64_t> Il2cppBridge::images() {
     return out;
 }
 
+std::vector<std::string> Il2cppBridge::describe_fields(uint64_t object) {
+    std::vector<std::string> out; uint64_t k = object ? call("il2cpp_object_get_class", {object}) : 0;
+    for (int depth = 0; k && depth < 5; depth++, k = call("il2cpp_class_get_parent", {k})) {
+        const std::string cls = name_of(k); m_.mem().write<uint64_t>(scratch_ + 64, 0);
+        for (int n = 0; n < 60; n++) {
+            uint64_t fi = call("il2cpp_class_get_fields", {k, scratch_ + 64}); if (!fi) break;
+            uint64_t ty = call("il2cpp_field_get_type", {fi}); uint64_t tn = ty ? call("il2cpp_type_get_name", {ty}) : 0;
+            out.push_back(cls + "." + m_.cstr(call("il2cpp_field_get_name", {fi})) + " @0x" + [&] { char b[24]; std::snprintf(b, sizeof b, "%llx", (unsigned long long)call("il2cpp_field_get_offset", {fi})); return std::string(b); }() + " : " + (tn ? m_.cstr(tn) : "?"));
+        }
+    }
+    return out;
+}
 std::string Il2cppBridge::name_of(uint64_t k) { return m_.cstr(call("il2cpp_class_get_name", {k})); }
 
 std::vector<Il2cppBridge::Method> Il2cppBridge::find(const std::string& needle, const std::string& cls_needle) {

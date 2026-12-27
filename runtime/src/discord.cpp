@@ -24,6 +24,7 @@ using Clock = std::chrono::steady_clock;
 constexpr const char* kAppId = "0";
 constexpr const char* kLargeImage = "icon";                  // name of a picture uploaded under Rich Presence > Art Assets; none uploaded: no picture
 constexpr const char* kLargeText = "Gold Run: Unleashed";
+constexpr const char* kGameName = "Gold Run: Unleashed";   // shown as the game name (the Discord application itself cannot have a colon in its name)
 constexpr const char* kButtonLabel = "Join the Discord";
 constexpr const char* kButtonUrl = "https://discord.gg/qMBw89yzd2";
 constexpr int kUpdateEveryMs = 15000;                         // Discord accepts one presence update every 15 seconds
@@ -153,13 +154,14 @@ std::string next_nonce() { static unsigned n = 0; return "gru-" + std::to_string
 }  // namespace
 
 const char* Discord::text(Presence p) {
-    switch (p) { case Presence::Starting: return "Starting up"; case Presence::Menus: return "In the menus"; case Presence::Characters: return "Choosing a character"; case Presence::Run: return "In a run"; }
+    switch (p) { case Presence::Menus: return "In the menus"; case Presence::Characters: return "Choosing a character"; case Presence::Run: return "In a run"; }
     return "Playing";
 }
 
-std::string Discord::frame_activity(Presence p, int64_t started, int pid, const std::string& nonce) {
-    json activity = {{"details", text(p)}, {"timestamps", {{"start", started}}}, {"assets", {{"large_image", kLargeImage}, {"large_text", kLargeText}}},
+std::string Discord::frame_activity(Presence p, const std::string& state, int64_t started, int pid, const std::string& nonce) {
+    json activity = {{"name", kGameName}, {"details", text(p)}, {"timestamps", {{"start", started}}}, {"assets", {{"large_image", kLargeImage}, {"large_text", kLargeText}}},
                      {"buttons", json::array({{{"label", kButtonLabel}, {"url", kButtonUrl}}})}};
+    if (!state.empty()) activity["state"] = state;
     return json{{"cmd", "SET_ACTIVITY"}, {"args", {{"pid", pid}, {"activity", activity}}}, {"nonce", nonce}}.dump();
 }
 
@@ -183,22 +185,22 @@ Discord::~Discord() {
 #endif
 }
 
-void Discord::set(Presence p) {
+void Discord::set(Presence p, const std::string& state) {
     if (!enabled_) return;
     std::lock_guard<std::mutex> lk(m_);
-    if (p != want_) { want_ = p; dirty_ = true; cv_.notify_all(); }
+    if (!have_ || p != want_ || state != want_state_) { have_ = true; want_ = p; want_state_ = state; dirty_ = true; cv_.notify_all(); }
 }
 
 void Discord::work() {
 #ifdef _WIN32
     { HANDLE self = nullptr; if (DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &self, 0, FALSE, DUPLICATE_SAME_ACCESS)) { std::lock_guard<std::mutex> lk(m_); thread_handle_ = self; } }
 #endif
-    Link link; bool connected = false; Clock::time_point last_try{}, last_sent{}; bool tried = false, sent_any = false; Presence shown = Presence::Starting; int fails = 0;
+    Link link; bool connected = false; Clock::time_point last_try{}, last_sent{}; bool tried = false, sent_any = false; Presence shown = Presence::Menus; int fails = 0;
     auto stopping = [this] { std::lock_guard<std::mutex> lk(m_); return stop_; };
     auto due = [](Clock::time_point since, int ms) { return since == Clock::time_point{} || Clock::now() - since >= std::chrono::milliseconds(ms); };
     for (;;) {
-        Presence want; bool dirty;
-        { std::lock_guard<std::mutex> lk(m_); if (stop_) break; want = want_; dirty = dirty_; }
+        Presence want; std::string want_state; bool dirty, have;
+        { std::lock_guard<std::mutex> lk(m_); if (stop_) break; want = want_; want_state = want_state_; dirty = dirty_; have = have_; }
         if (!connected) {
             if (!tried || due(last_try, kRetryEveryMs)) {
                 tried = true; last_try = Clock::now();
@@ -219,18 +221,18 @@ void Discord::work() {
                 if (r < 0 || op == kClose) { link.close(); connected = false; std::fprintf(stderr, "[discord] the connection to Discord closed\n"); break; }
                 if (op == kPing) send_frame(link, kPong, body);
             }
-            if (connected && (dirty || !sent_any) && (!sent_any || due(last_sent, kUpdateEveryMs))) {
-                if (send_frame(link, kFrame, frame_activity(want, started_, this_pid(), next_nonce()))) {
+            if (connected && have && (dirty || !sent_any) && (!sent_any || due(last_sent, kUpdateEveryMs))) {
+                if (send_frame(link, kFrame, frame_activity(want, want_state, started_, this_pid(), next_nonce()))) {
                     last_sent = Clock::now(); sent_any = true; shown = want;
-                    { std::lock_guard<std::mutex> lk(m_); if (want_ == want) dirty_ = false; }
-                    std::fprintf(stderr, "[discord] presence: %s\n", text(shown));
+                    { std::lock_guard<std::mutex> lk(m_); if (want_ == want && want_state_ == want_state) dirty_ = false; }
+                    std::fprintf(stderr, "[discord] presence: %s%s%s\n", text(shown), want_state.empty() ? "" : " | ", want_state.c_str());
                 } else { link.close(); connected = false; }
             }
         }
         std::unique_lock<std::mutex> lk(m_);
         cv_.wait_for(lk, std::chrono::milliseconds(300), [this] { return stop_; });
     }
-    if (connected) {   // take the presence down: an update with no activity
+    if (connected && sent_any) {   // take the presence down: an update with no activity
         send_frame(link, kFrame, json{{"cmd", "SET_ACTIVITY"}, {"args", {{"pid", this_pid()}}}, {"nonce", next_nonce()}}.dump());
         uint32_t op = 0; std::string body; read_frame(link, op, body, 300);
     }

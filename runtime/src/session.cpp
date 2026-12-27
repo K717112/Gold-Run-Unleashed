@@ -855,6 +855,17 @@ static uint64_t find_active(Il2cppBridge& br, Machine& m, const char* ns, const 
     for (int j = 0; j < n && j < 8; j++) { uint64_t c = mem.read<uint64_t>(arr + 0x20 + 8 * j); uint64_t b = c ? br.call_method(c, "get_isActiveAndEnabled") : 0, p = b ? br.unbox(b) : 0; if (p && mem.read<uint8_t>(p)) return c; }
     return 0;
 }
+// "Score: 5,234,323 (x57)" read from the run's own score panel, or "" when there is none on screen. The panel's two number displays each remember the last value they were given.
+std::string Session::presence_score() {
+    Il2cppBridge br(*machine_);
+    const uint64_t panel = find_active(br, *machine_, "Outfit7.TalkingTomGoldRun.Controller.UI", "ScorePanelController"); if (!panel) return "";
+    auto shown = [&](const char* field) -> long long { const uint64_t itc = br.field_object(panel, field); return itc ? machine_->mem().read<int32_t>(itc + 0x60) : -1; };   // ImageTextController.PrevValue
+    const long long score = shown("ScoreITC"), mult = shown("MultiplierITC");
+    if (g_prof.on) std::fprintf(stderr, "[discord] score panel read: score %lld multiplier %lld\n", score, mult);
+    if (score < 0) return "";
+    std::string digits = std::to_string(score); for (int i = int(digits.size()) - 3; i > 0; i -= 3) digits.insert(size_t(i), ",");
+    return "Score: " + digits + (mult > 1 ? " (x" + std::to_string(mult) + ")" : "");
+}
 // Is there one of the game's own buttons under this point (0..1 from the top left)? Used so that in a run a click only reaches the game when it hits a real button (pause, skip ahead).
 bool Session::ui_button_at(float nx, float ny) {
     Il2cppBridge br(*machine_); auto& mem = machine_->mem();

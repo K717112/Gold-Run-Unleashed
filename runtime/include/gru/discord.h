@@ -10,7 +10,7 @@
 
 namespace gru {
 
-enum class Presence { Starting, Menus, Characters, Run };
+enum class Presence { Menus, Characters, Run };
 
 class Discord {
 public:
@@ -18,17 +18,18 @@ public:
     explicit Discord(std::string app_id);
     ~Discord();   // takes the presence down again
     Discord(const Discord&) = delete; Discord& operator=(const Discord&) = delete;
-    void set(Presence p);   // cheap: remembers it, the thread sends it (Discord allows one update every 15 seconds)
+    // cheap: remembers it, the thread sends it (Discord allows one update every 15 seconds). `state` is the second line (the score in a run), may be empty.
+    void set(Presence p, const std::string& state = "");
     bool enabled() const { return enabled_; }
 
     static const char* text(Presence p);   // what is shown for each
-    static std::string frame_activity(Presence p, int64_t started, int pid, const std::string& nonce);   // the request, for tests
+    static std::string frame_activity(Presence p, const std::string& state, int64_t started, int pid, const std::string& nonce);   // the request, for tests
 
 private:
     void work();
     std::string app_id_; bool enabled_ = false;
     std::thread thread_; std::mutex m_; std::condition_variable cv_;
-    Presence want_ = Presence::Starting; bool dirty_ = true, stop_ = false, done_ = false;
+    Presence want_ = Presence::Menus; std::string want_state_; bool have_ = false, dirty_ = false, stop_ = false, done_ = false;   // nothing is shown until the first set()
     int64_t started_ = 0;
     void* thread_handle_ = nullptr;   // Windows: the thread's own handle, to free it from a stuck write on exit
 };
