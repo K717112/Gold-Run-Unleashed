@@ -883,8 +883,16 @@ bool Session::dump_ui_tree(const std::string& full_arg) {
 // one is taken by us (game_settings_click) and the tick shown here is set from what the player passes in. Nothing is kept between ticks except where the rows are on screen.
 void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
     Il2cppBridge br(*machine_); auto& mem = machine_->mem(); settings_rects_.clear();
-    const uint64_t cell = find_active(br, *machine_, "Outfit7.TalkingTomGoldRun.UI", "CheckmarkCellController"); if (!cell) { settings_made_ = false; return; }
-    const uint64_t cell_t = br.call_method(cell, "get_transform"), wrap_t = cell_t ? br.call_method(cell_t, "get_parent") : 0, content = wrap_t ? br.call_method(wrap_t, "get_parent") : 0; if (!content) return;
+    // the game's own first checkmark row: the game's list of active cells also holds our copies, which must not be taken for it
+    uint64_t cell = 0, cell_t = 0, wrap_t = 0, content = 0; bool any = false;
+    for (int nth = 0; nth < 8; nth++) {
+        const uint64_t c = find_active(br, *machine_, "Outfit7.TalkingTomGoldRun.UI", "CheckmarkCellController", nth); if (!c) break; any = true;
+        const uint64_t ct = br.call_method(c, "get_transform"), wt2 = ct ? br.call_method(ct, "get_parent") : 0, wgo = wt2 ? br.call_method(wt2, "get_gameObject") : 0, nm = wgo ? br.call_method(wgo, "get_name") : 0;
+        std::string name; if (nm) { const int n = mem.read<int32_t>(nm + 0x10); for (int k = 0; k < n && k < 12; k++) name += char(mem.read<uint16_t>(nm + 0x14 + 2 * k)); }
+        if (name.rfind("GRU_row_", 0) == 0) continue;
+        cell = c; cell_t = ct; wrap_t = wt2; content = wt2 ? br.call_method(wt2, "get_parent") : 0; break; }
+    if (!any) { settings_made_ = false; return; }
+    if (!cell || !content) return;
     auto str = [&](uint64_t v) { std::string out; if (!v) return out; const int n = mem.read<int32_t>(v + 0x10); for (int i = 0; i < n && i < 80; i++) { const uint16_t c = mem.read<uint16_t>(v + 0x14 + 2 * i); out += c < 128 ? char(c) : '?'; } return out; };
     if (!patch_buf_) patch_buf_ = machine_->alloc(64);
     const uint64_t idx = patch_buf_;
@@ -904,6 +912,7 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
         const uint64_t tt = find_child(wrapper_t, "CheckmarkCell(Clone)/txt_title"); const uint64_t go = tt ? br.call_method(tt, "get_gameObject") : 0; if (!go) return false;
         for (auto& k : kText) { const uint64_t cls = br.klass(k[0], k[1]); const uint64_t comp = cls ? br.call_method(go, "GetComponent", {br.type_object(cls)}) : 0; if (comp) { br.call_method(comp, "set_text", {make_string(title)}); if (white) { float* c = reinterpret_cast<float*>(mem.ptr(idx + 32, 16)); c[0] = c[1] = c[2] = c[3] = 1.f; br.call_method(comp, "set_color", {idx + 32}); } return true; } }
         return false; };
+    std::vector<uint64_t> bgs;
     for (size_t i = 0; i < rows.size(); i++) {
         if (!mine[i]) {   // not there yet: a copy of the first checkmark row, put last in the list
             const uint64_t wrapper_go = br.call_method(wrap_t, "get_gameObject"); const uint64_t copy = wrapper_go ? br.invoke(inst, 0, {wrapper_go}) : 0; const uint64_t ct = copy ? br.call_method(copy, "get_transform") : 0; if (!ct) return;
@@ -915,6 +924,10 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
                 const uint64_t dcls = br.klass("Outfit7.UI", "GameActionButton"), destroy = br.method(obj, "Destroy", 1);
                 const uint64_t comp = (bgo && dcls) ? br.call_method(bgo, "GetComponent", {br.type_object(dcls)}) : 0;
                 if (comp && destroy) br.invoke(destroy, 0, {comp}); else std::fprintf(stderr, "[settings] no game button script found on the copy\n"); }
+            {   // let the game set the copy up the way it sets up its own cells (text, scale animation), using the first row's data
+                const uint64_t ccell = find_child(ct, "CheckmarkCell(Clone)"), cgo = ccell ? br.call_method(ccell, "get_gameObject") : 0, ccls = br.klass("Outfit7.TalkingTomGoldRun.UI", "CheckmarkCellController");
+                const uint64_t ctl = (cgo && ccls) ? br.call_method(cgo, "GetComponent", {br.type_object(ccls)}) : 0, data = mem.read<uint64_t>(cell + 0x20);
+                if (ctl && data) { br.call_method(ctl, "UpdateCell", {data}); std::fprintf(stderr, "[settings] set the row up with UpdateCell\n"); } }
             settings_dirty_ = true; mine[i] = ct; std::fprintf(stderr, "[settings] added row %zu: %s\n", i, rows[i].title.c_str()); }
         const uint64_t wt = mine[i];
         {   // our row takes the first row's size and scale, every time: the game lays its page out again when it is scaled for a wide window
@@ -943,14 +956,14 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
         set_title(wt, rows[i].title, rows[i].header);
         const uint64_t btn = find_child(wt, "CheckmarkCell(Clone)/btn_cellButton"), tick = find_child(wt, "CheckmarkCell(Clone)/btn_cellButton/img_checkmark");
         if (rows[i].header) { set_active(btn, false); set_active(find_child(wt, "CheckmarkCell(Clone)/img_background"), false); } else set_active(tick, rows[i].checked);
-        float r[4]; const char* why = ""; const uint64_t bg = find_child(wt, "CheckmarkCell(Clone)/img_background");
-        if (!rows[i].header && bg && project_rect(br, *machine_, bg, 0, r, &why)) { settings_rects_.push_back({r[0], r[1], r[2], r[3]}); } else settings_rects_.push_back({-1, -1, -1, -1});
+        bgs.push_back(rows[i].header ? 0 : find_child(wt, "CheckmarkCell(Clone)/img_background"));
     }
     if (const uint64_t lr = br.klass("UnityEngine.UI", "LayoutRebuilder")) { const uint64_t f = br.method(lr, "ForceRebuildLayoutImmediate", 1); if (f && settings_dirty_) br.invoke(f, 0, {content}); }
     settings_dirty_ = false; settings_made_ = true;
+    for (uint64_t bg : bgs) { float r[4]; const char* why = ""; if (bg && project_rect(br, *machine_, bg, 0, r, &why)) settings_rects_.push_back({r[0], r[1], r[2], r[3]}); else settings_rects_.push_back({0, 0, 0, 0}); }
 }
 int Session::game_settings_click(float nx, float ny) const {
-    for (size_t i = 0; i < settings_rects_.size(); i++) { const auto& r = settings_rects_[i]; if (r[0] >= 0 && nx >= r[0] && nx <= r[2] && ny >= r[1] && ny <= r[3]) return int(i); }
+    for (size_t i = 0; i < settings_rects_.size(); i++) { const auto& r = settings_rects_[i]; if (r[2] > r[0] && nx >= r[0] && nx <= r[2] && ny >= r[1] && ny <= r[3]) return int(i); }
     return -1;
 }
 // Development aid (--ui-activate name[@frame]): switches on the first object with this name found under the active canvases (some screens' buttons are hidden on a fresh save).
