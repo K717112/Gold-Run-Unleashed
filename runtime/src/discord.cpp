@@ -21,7 +21,7 @@ using json = nlohmann::json;
 using Clock = std::chrono::steady_clock;
 
 // The Application ID of the Discord application whose name Discord shows after "Playing". It is public (it is in every presence a game sends), not a secret.
-constexpr const char* kAppId = "0";
+constexpr const char* kAppId = "1586552777633435720";
 constexpr const char* kLargeImage = "gameicon";                  // name of a picture uploaded under Rich Presence > Art Assets; none uploaded: no picture
 constexpr const char* kLargeText = "Gold Run: Unleashed";
 constexpr const char* kSmallImage = "unleashedicon";   // the small picture in the corner of the big one

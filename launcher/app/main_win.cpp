@@ -81,7 +81,7 @@ std::vector<ModInfo> g_mod_list; std::vector<HBITMAP> g_mod_icons; HWND g_mods_e
 const int kRow = 68, kModsH = 274, kPlainH = 362, kModsTabH = 400, kEventsTabH = 480, kAssetsTabH = 422; DWORD g_style = 0;
 // Features that are not built yet stay out of sight (their saved values are kept). Flip this to see them.
 constexpr bool kShowUnfinished = false;
-constexpr bool kDiscordReady = false;   // Discord Rich Presence works once runtime/src/discord.cpp has the Application ID; turn this on in the same change
+constexpr bool kDiscordReady = true;   // Discord Rich Presence works once runtime/src/discord.cpp has the Application ID; turn this on in the same change
 const int W = 640, M = 28, kHeader = 96, kTabs = 40, kTop = kHeader + kTabs + 18;
 
 int S(int v) { return MulDiv(v, g_dpi, 96); }
