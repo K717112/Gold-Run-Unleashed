@@ -910,11 +910,16 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
             mem.write<uint64_t>(idx + 8, 0); mem.write<uint8_t>(idx + 16, 0);   // SetParent(parent, worldPositionStays = false)
             uint64_t sp[2] = {content, idx + 16}; br.call_method(ct, "SetParent", {sp[0], sp[1]}); br.call_method(ct, "SetAsLastSibling");
             const uint64_t cgo = br.call_method(ct, "get_gameObject"); if (cgo) br.call_method(cgo, "set_name", {make_string("GRU_row_" + std::to_string(i))});
+            {   // the game's own button script wants an action and stops the game when it has none: our copy goes without it
+                const uint64_t bt = find_child(ct, "CheckmarkCell(Clone)"), bgo = bt ? br.call_method(bt, "get_gameObject") : 0;
+                const uint64_t dcls = br.klass("Outfit7.UI", "GameActionButton"), destroy = br.method(obj, "Destroy", 1);
+                const uint64_t comp = (bgo && dcls) ? br.call_method(bgo, "GetComponent", {br.type_object(dcls)}) : 0;
+                if (comp && destroy) br.invoke(destroy, 0, {comp}); else std::fprintf(stderr, "[settings] no game button script found on the copy\n"); }
             mine[i] = ct; std::fprintf(stderr, "[settings] added row %zu: %s\n", i, rows[i].title.c_str()); }
         const uint64_t wt = mine[i];
         set_title(wt, rows[i].title);
         const uint64_t btn = find_child(wt, "CheckmarkCell(Clone)/btn_cellButton"), tick = find_child(wt, "CheckmarkCell(Clone)/btn_cellButton/img_checkmark");
-        if (rows[i].header) set_active(btn, false); else set_active(tick, rows[i].checked);
+        if (rows[i].header) { set_active(btn, false); set_active(find_child(wt, "CheckmarkCell(Clone)/img_background"), false); } else set_active(tick, rows[i].checked);
         float r[4]; const char* why = ""; const uint64_t bg = find_child(wt, "CheckmarkCell(Clone)/img_background");
         if (!rows[i].header && bg && project_rect(br, *machine_, bg, 0, r, &why)) { settings_rects_.push_back({r[0], r[1], r[2], r[3]}); } else settings_rects_.push_back({-1, -1, -1, -1});
     }
