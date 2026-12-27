@@ -41,10 +41,9 @@ struct Editor {
         for (int a = 0; a < kActionCount; a++) {
             const int y = 38 + a * 36; add(L"STATIC", wide(actions()[a].name).c_str(), SS_NOPREFIX, 20, y + 6, 156, 18, 0);
             for (int col = 0; col < 2; col++) add(L"BUTTON", L"", BS_OWNERDRAW | WS_TABSTOP, 180 + col * 100, y, 92, 28, kCell + a * 4 + col);
-            if (actions()[a].pad_rebindable) for (int col = 2; col < 4; col++) add(L"BUTTON", L"", BS_OWNERDRAW | WS_TABSTOP, 180 + col * 100, y, 92, 28, kCell + a * 4 + col);
-            else add(L"STATIC", L"D-pad / left stick", SS_NOPREFIX, 380, y + 8, 192, 16, kMuted, look.small_font);
+            for (int col = 2; col < 4; col++) add(L"BUTTON", L"", BS_OWNERDRAW | WS_TABSTOP, 180 + col * 100, y, 92, 28, kCell + a * 4 + col);
         }
-        add(L"STATIC", L"Click a box, then press the key or controller button you want. Backspace clears it, Esc cancels.", SS_NOPREFIX, 20, 408, 560, 16, kMuted, look.small_font);
+        add(L"STATIC", L"Click a box, then press the key or controller button you want. Backspace clears it, Esc cancels. The left stick always moves.", SS_NOPREFIX, 20, 408, 560, 16, kMuted, look.small_font);
         add(L"STATIC", L"", SS_NOPREFIX, 20, 430, 560, 16, kNote, look.small_font);
         add(L"BUTTON", L"Reset to defaults", BS_OWNERDRAW | WS_TABSTOP, 20, 458, 150, 30, kReset); add(L"BUTTON", L"Save", BS_OWNERDRAW | WS_TABSTOP, 392, 458, 90, 30, kSave); add(L"BUTTON", L"Cancel", BS_OWNERDRAW | WS_TABSTOP, 490, 458, 90, 30, kCancel);
         refresh();
@@ -76,7 +75,6 @@ struct Editor {
         const int fresh = b & ~pad_before; pad_before = b; if (!fresh) return;
         const int a = (capture - kCell) / 4, col = (capture - kCell) % 4 - 2;
         for (int bit = 1; bit <= kRT; bit <<= 1) if (fresh & bit) {
-            if (bit == kDpadUp || bit == kDpadDown || bit == kDpadLeft || bit == kDpadRight) { say("The D-pad always moves and cannot be changed."); return; }
             if (!valid_pad(bit)) continue;
             const int took = assign_pad(c, a, col, bit); stop_capture(); assigned(took, a); return;
         }

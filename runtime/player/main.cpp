@@ -162,7 +162,8 @@ static void poll_pad(bool in_run) {
     auto down = [](const PadState& p, int d) {
         const int ax = std::abs(int(p.lx)), ay = std::abs(int(p.ly));
         const bool horiz = ax > 16000 && ax * 10 >= ay * 8, vert = ay > 22000 && ay * 10 > ax * 14;
-        switch (d) { case 0: return bool(p.buttons & 0x0004) || (horiz && p.lx < 0); case 1: return bool(p.buttons & 0x0008) || (horiz && p.lx > 0); case 2: return bool(p.buttons & 0x0001) || (vert && p.ly > 0); default: return bool(p.buttons & 0x0002) || (vert && p.ly < 0); } };
+        bool pad = false; for (int slot = 0; slot < 2; slot++) { const int m = g_controls.b[d].pads[slot]; if (m && (p.buttons & m) == m) pad = true; }   // the buttons chosen for this direction (the D-pad by default)
+        switch (d) { case 0: return pad || (horiz && p.lx < 0); case 1: return pad || (horiz && p.lx > 0); case 2: return pad || (vert && p.ly > 0); default: return pad || (vert && p.ly < 0); } };
     static const int dirkind[4] = {100, 101, 102, 103};
     for (int d = 0; d < 4; d++) {
         const bool now_down = down(s, d), was = down(prev, d);

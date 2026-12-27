@@ -17,7 +17,7 @@ enum Action { Left, Right, Up, Down, JumpSelect, Back, TabLeft, TabRight, HeadSt
 struct ActionInfo { const char* id; const char* name; bool pad_rebindable; };
 inline const ActionInfo* actions() {
     static const ActionInfo a[kActionCount] = {
-        {"left", "Move left", false}, {"right", "Move right", false}, {"up", "Move up / jump", false}, {"down", "Move down / slide", false},
+        {"left", "Move left", true}, {"right", "Move right", true}, {"up", "Move up / jump", true}, {"down", "Move down / slide", true},
         {"jump_select", "Jump / select", true}, {"back", "Back / pause", true}, {"tab_left", "Previous tab", true}, {"tab_right", "Next tab", true},
         {"head_start", "Head start", true}, {"hit_robber", "Hit robber / action", true}};
     return a;
@@ -34,6 +34,7 @@ struct Controls { Binding b[kActionCount]; };
 inline Controls defaults() {
     Controls c;
     c.b[Left].keys[0] = 'A';  c.b[Left].keys[1] = 0x25;    c.b[Right].keys[0] = 'D'; c.b[Right].keys[1] = 0x27;
+    c.b[Left].pads[0] = kDpadLeft; c.b[Right].pads[0] = kDpadRight; c.b[Up].pads[0] = kDpadUp; c.b[Down].pads[0] = kDpadDown;   // the left stick moves as well, always
     c.b[Up].keys[0] = 'W';    c.b[Up].keys[1] = 0x26;      c.b[Down].keys[0] = 'S';  c.b[Down].keys[1] = 0x28;
     c.b[JumpSelect].keys[0] = 0x20; c.b[JumpSelect].keys[1] = 0x0D; c.b[JumpSelect].pads[0] = kA;
     c.b[Back].keys[0] = 0x1B; c.b[Back].pads[0] = kB; c.b[Back].pads[1] = kStart;
@@ -51,7 +52,7 @@ inline bool is_default(const Controls& c) {
 // Keys that keep their own job in the player (debug menu, screenshots, fullscreen ...) or are modifiers.
 inline bool reserved_key(int vk) { return vk == 0x70 || (vk >= 0x76 && vk <= 0x78) || vk == 0x7A || vk == 0x7B || vk == 0x10 || vk == 0x11 || vk == 0x12 || vk == 0x5B || vk == 0x5C || vk == 0x5D || vk == 0x14; }
 inline bool valid_key(int vk) { return vk > 0 && vk < 0xFF && !reserved_key(vk); }
-inline bool valid_pad(int m) { return m == kStart || m == kBackBtn || m == kLeftStick || m == kRightStick || m == kLB || m == kRB || m == kLT || m == kRT || m == kA || m == kB || m == kX || m == kY; }   // the D-pad stays fixed
+inline bool valid_pad(int m) { return m == kDpadUp || m == kDpadDown || m == kDpadLeft || m == kDpadRight || m == kStart || m == kBackBtn || m == kLeftStick || m == kRightStick || m == kLB || m == kRB || m == kLT || m == kRT || m == kA || m == kB || m == kX || m == kY; }
 
 inline int action_for_key(const Controls& c, int vk) {
     for (int i = 0; i < kActionCount; i++) if (vk && (c.b[i].keys[0] == vk || c.b[i].keys[1] == vk)) return i;
@@ -85,7 +86,7 @@ inline std::string key_name(int vk) {
     char b[16]; std::snprintf(b, sizeof b, "Key %d", vk); return b;
 }
 inline std::string pad_name(int m) {
-    switch (m) { case kA: return "A"; case kB: return "B"; case kX: return "X"; case kY: return "Y"; case kLB: return "LB"; case kRB: return "RB"; case kLT: return "LT"; case kRT: return "RT"; case kStart: return "Start"; case kBackBtn: return "Back (View)";
+    switch (m) { case kA: return "A"; case kB: return "B"; case kX: return "X"; case kY: return "Y"; case kLB: return "LB"; case kRB: return "RB"; case kLT: return "LT"; case kRT: return "RT"; case kDpadUp: return "D-pad up"; case kDpadDown: return "D-pad down"; case kDpadLeft: return "D-pad left"; case kDpadRight: return "D-pad right"; case kStart: return "Start"; case kBackBtn: return "Back (View)";
         case kLeftStick: return "Left stick click"; case kRightStick: return "Right stick click"; default: return ""; }
 }
 
@@ -94,7 +95,7 @@ inline Controls from_json(const nlohmann::json& j) {
     if (!j.is_object()) return c;
     for (int i = 0; i < kActionCount; i++) {
         auto it = j.find(actions()[i].id); if (it == j.end() || !it->is_object()) continue;
-        Binding nb;
+        Binding nb = c.b[i];   // what the file does not say stays as it is by default
         for (int s = 0; s < 2; s++) {
             const auto k = it->find("keys"); if (k != it->end() && k->is_array() && size_t(s) < k->size() && (*k)[size_t(s)].is_number_integer()) { const int v = (*k)[size_t(s)].get<int>(); nb.keys[s] = v == 0 || valid_key(v) ? v : 0; }
             const auto p = it->find("pad"); if (actions()[i].pad_rebindable && p != it->end() && p->is_array() && size_t(s) < p->size() && (*p)[size_t(s)].is_number_integer()) { const int v = (*p)[size_t(s)].get<int>(); nb.pads[s] = v == 0 || valid_pad(v) ? v : 0; }
