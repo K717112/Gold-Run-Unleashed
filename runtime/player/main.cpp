@@ -6,6 +6,7 @@
 #include "gru/gles.h"
 #include "gru/vk.h"
 #include "gru/session.h"
+#include "gru/discord.h"
 #include "gru/events.h"
 #include "gru/links.h"
 #include "gru/prof.h"
@@ -22,6 +23,8 @@
 #include <cstdlib>
 #include <exception>
 #include <cstring>
+#include <algorithm>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -37,7 +40,7 @@ namespace {
 std::atomic<bool> g_quit{false}, g_asking{false};   // g_asking: the error box is open, so no frames finish
 struct Args {
     int fps = 60;   // frame-rate limit, 0 = none
-    gru::SessionOptions opt; std::string backend = "d3d11"; int headless_frames = 0, shot_every = 0, tap_at = -1; float tap_x = 0, tap_y = 0; std::string shot, log, cache; bool audio = true, debug = false; std::string aa = "off", script, il2cpp_find, il2cpp_eval, icon, loading; float render_scale = 1.0f; std::string window_mode = "windowed"; bool debug_menu = false; bool free_window = false, widescreen = false, widescreen_patches = false;
+    gru::SessionOptions opt; std::string backend = "d3d11"; int headless_frames = 0, shot_every = 0, tap_at = -1; float tap_x = 0, tap_y = 0; std::string shot, log, cache; bool audio = true, debug = false; std::string aa = "off", script, il2cpp_find, il2cpp_eval, icon, loading; float render_scale = 1.0f; std::string window_mode = "windowed"; bool debug_menu = false; bool discord = false; std::string discord_id; bool free_window = false, widescreen = false, widescreen_patches = false;
 };
 
 gru::Offer offer(const std::string& s) { return s == "ask" ? gru::Offer::Ask : s == "give" ? gru::Offer::Give : gru::Offer::Off; }
@@ -49,7 +52,7 @@ bool parse(int argc, char** argv, Args& a) {
     for (int i = 1; i < argc; i++) {
         std::string k = argv[i]; auto val = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
         if (k == "--libs") a.opt.lib_dir = val(); else if (k == "--data") a.opt.data_dir = val(); else if (k == "--user") a.opt.user_dir = val();
-        else if (k == "--width") a.opt.width = std::atoi(val().c_str()); else if (k == "--height") a.opt.height = std::atoi(val().c_str()); else if (k == "--apk") a.opt.apk_path = val(); else if (k == "--assets") a.opt.assets_path = val(); else if (k == "--backend") a.backend = val(); else if (k == "--headless") a.headless_frames = std::atoi(val().c_str()); else if (k == "--shot") { a.shot = val(); a.shot_every = std::atoi(val().c_str()); } else if (k == "--tap") std::sscanf(val().c_str(), "%d:%f:%f", &a.tap_at, &a.tap_x, &a.tap_y); else if (k == "--debug") a.debug = true; else if (k == "--debug-menu") a.debug_menu = true; else if (k == "--icon") a.icon = val(); else if (k == "--loading") a.loading = val(); else if (k == "--no-city-snow") a.opt.city_snow = false; else if (k == "--cache") a.opt.cache_dir = val(); else if (k == "--render-scale") a.render_scale = float(std::atof(val().c_str())); else if (k == "--aa") a.aa = val(); else if (k == "--script") a.script = val(); else if (k == "--il2cpp-find") a.il2cpp_find = val(); else if (k == "--il2cpp-eval") a.il2cpp_eval = val(); else if (k == "--log") a.log = val(); else if (k == "--no-audio") a.audio = false;
+        else if (k == "--width") a.opt.width = std::atoi(val().c_str()); else if (k == "--height") a.opt.height = std::atoi(val().c_str()); else if (k == "--apk") a.opt.apk_path = val(); else if (k == "--assets") a.opt.assets_path = val(); else if (k == "--backend") a.backend = val(); else if (k == "--headless") a.headless_frames = std::atoi(val().c_str()); else if (k == "--shot") { a.shot = val(); a.shot_every = std::atoi(val().c_str()); } else if (k == "--tap") std::sscanf(val().c_str(), "%d:%f:%f", &a.tap_at, &a.tap_x, &a.tap_y); else if (k == "--debug") a.debug = true; else if (k == "--debug-menu") a.debug_menu = true; else if (k == "--discord") a.discord = true; else if (k == "--discord-id") a.discord_id = val(); else if (k == "--icon") a.icon = val(); else if (k == "--loading") a.loading = val(); else if (k == "--no-city-snow") a.opt.city_snow = false; else if (k == "--cache") a.opt.cache_dir = val(); else if (k == "--render-scale") a.render_scale = float(std::atof(val().c_str())); else if (k == "--aa") a.aa = val(); else if (k == "--script") a.script = val(); else if (k == "--il2cpp-find") a.il2cpp_find = val(); else if (k == "--il2cpp-eval") a.il2cpp_eval = val(); else if (k == "--log") a.log = val(); else if (k == "--no-audio") a.audio = false;
         else if (k == "--fps") { int f = std::atoi(val().c_str()); a.fps = (f <= 0 || f > 120) ? 120 : f; } else if (k == "--window-mode") a.window_mode = val(); else if (k == "--free") a.free_window = true; else if (k == "--widescreen") a.widescreen = true; else if (k == "--widescreen-patches") a.widescreen_patches = true; else if (k == "--ads") gru::g_offers.ads = offer(val()); else if (k == "--purchases") gru::g_offers.purchases = offer(val()); else if (k == "--event-plan") a.opt.event_plan = read_text(val());
         else { std::fprintf(stderr, "unknown option %s\n", k.c_str()); return false; }
     }
@@ -432,6 +435,7 @@ int main(int argc, char** argv) {
             if (yes) ShellExecuteW(nullptr, L"open", address.c_str(), nullptr, nullptr, SW_SHOWNORMAL); };
         gru::Session session; std::string err;
         if (!session.start(a.opt, err)) { std::fprintf(stderr, "could not start the game: %s\n", err.c_str()); g_failed = true; g_quit = true; return; }
+        std::unique_ptr<gru::Discord> discord; if (a.discord) discord = std::make_unique<gru::Discord>(a.discord_id);   // Show what I'm playing on Discord; ends (and takes the presence down) with the window
         session.set_fatal_error_callback([](const std::string& message) {
 #ifdef _WIN32
             static std::string last; if (message == last || g_quit) return; last = message;   // the same error again is only logged
@@ -526,6 +530,7 @@ int main(int argc, char** argv) {
             // The engine picks texture quality when it starts and sizes some UI from it. Once the game has hidden its loading screen, texture reduction is kept off,
             // and the game stays hidden for a moment longer so the UI is laid out at full size before the player sees it.
             if (gru::g_loading_hidden && hidden_at < 0) { hidden_at = frames; if (a.widescreen) { session.widescreen(true); session.widescreen_patches(a.widescreen_patches); } }
+            if (discord && discord->enabled() && hidden_at >= 0 && frames % 60 == 30) { static const gru::Presence kPhase[] = {gru::Presence::Menus, gru::Presence::Characters, gru::Presence::Run}; discord->set(kPhase[std::clamp(session.presence_phase(), 0, 2)]); }
             if (hidden_at >= 0 && a.widescreen_patches && (frames % 30 == 0 || (gru::g_patch_soon > 0 && gru::g_patch_soon-- % 4 == 0))) session.patch_tick();
             if (hidden_at >= 0 && a.widescreen_patches && gru::g_screen_soon > 0 && gru::g_screen_soon-- % 4 == 0) session.event_screens_tick();
             if (hidden_at >= 0 && a.widescreen_patches && (frames % 6 == 3 || session.slots_closed())) session.slots_tick();
@@ -552,6 +557,7 @@ int main(int argc, char** argv) {
     gru::overlay::set_render_scale(std::min(std::max(a.render_scale, 1.0f), 4.0f));
     gru::Session session; std::string err;
     if (!session.start(a.opt, err)) { std::fprintf(stderr, "could not start the game: %s\n", err.c_str()); return 1; }
+    std::unique_ptr<gru::Discord> discord; if (a.discord) discord = std::make_unique<gru::Discord>(a.discord_id);   // for tests with a stand-in Discord
     auto next = Clock::now();
     if (const char* wd = std::getenv("GRU_WATCHDOG")) { const int secs = std::max(1, std::atoi(wd)); std::thread([&session, secs] { for (;;) { std::this_thread::sleep_for(std::chrono::seconds(secs)); session.machine().request_dump(); } }).detach(); }   // development aid: every N seconds, say where each guest thread is
     int presents = 0;   // development aids: save frames as PPM files and tap the screen
@@ -572,6 +578,7 @@ int main(int argc, char** argv) {
     std::thread([&session] { int last = -1, still = 0; for (;;) { std::this_thread::sleep_for(std::chrono::seconds(1)); int f = hl_frame; if (f != last) { last = f; still = 0; continue; } if (++still == 25 || still == 50) { std::fprintf(stderr, "[hang] headless: no frame has finished for %d s\n", still); session.machine().print_threads_unsafe(); session.machine().request_dump(); } } }).detach();
     for (int i = 0; i < (a.headless_frames ? a.headless_frames : 600); i++) {
         hl_frame = i;
+        if (discord && discord->enabled() && i >= 450 && i % 60 == 30) { static const gru::Presence kPhase[] = {gru::Presence::Menus, gru::Presence::Characters, gru::Presence::Run}; discord->set(kPhase[std::clamp(session.presence_phase(), 0, 2)]); }
         if (a.widescreen && i == 450) { session.widescreen(true); session.widescreen_patches(a.widescreen_patches); }
         if (a.widescreen_patches && i > 450 && (i % 30 == 0 || (gru::g_patch_soon > 0 && gru::g_patch_soon-- % 4 == 0))) session.patch_tick();
         if (i > 450 && a.widescreen_patches && gru::g_screen_soon > 0 && gru::g_screen_soon-- % 4 == 0) session.event_screens_tick();

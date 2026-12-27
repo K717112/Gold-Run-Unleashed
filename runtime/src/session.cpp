@@ -834,6 +834,13 @@ bool Session::in_run() {
     uint64_t mgr = br.call_static("Outfit7.TalkingTomGoldRun.GameState", "TtgrGameStateManager", "get_Instance");
     return mgr && br.class_name(br.call_method(mgr, "get_CurrentState")) == "RunnerState";
 }
+int Session::presence_phase() {
+    Il2cppBridge br(*machine_);
+    const uint64_t mgr = br.call_static("Outfit7.TalkingTomGoldRun.GameState", "TtgrGameStateManager", "get_Instance");
+    const uint64_t state = mgr ? br.call_method(mgr, "get_CurrentState") : 0;
+    const std::string name = state ? br.class_name(state) : "";
+    return name == "RunnerState" ? 2 : name.find("CharacterSelection") != std::string::npos ? 1 : 0;
+}
 bool Session::run_paused() {
     Il2cppBridge br(*machine_);
     uint64_t gc = br.call_static("Outfit7.TalkingTomGoldRun.Runner", "GameController", "get_Instance");

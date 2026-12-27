@@ -40,6 +40,7 @@ public:
     void highlight_tick();    // before each frame: keep the focus outline on the item the game has focused
     void clear_highlight();   // the mouse took over: nothing is highlighted by the keyboard any more
     bool in_run();
+    int presence_phase();   // for Discord: 0 in the menus, 1 on the character screen, 2 in a run
     bool ui_button_at(float nx, float ny);
     bool exit_dialog_submit();                  // Enter / A on the exit dialog's Yes
     void refresh_hover();                       // look up where the clickable things are (calls into the game)
