@@ -3,6 +3,7 @@
 #include "gru/detour.h"
 #include "gru/il2cpp_bridge.h"
 #include "gru/session.h"
+#include "gru/prof.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -17,6 +18,7 @@ namespace gru {
 // a phone's width. All of it is put back when the window is no longer wide.
 std::atomic<int> g_screen_soon{0};
 void Session::event_screens_tick() {
+    PassTimer pass_timer("event screens");
     if (!patches_ || !wide_) return;
     Il2cppBridge br(*machine_); auto& mem = machine_->mem();
     const uint64_t obj = br.klass("UnityEngine", "Object"), find = obj ? br.method(obj, "FindObjectsOfType", 2) : 0; if (!find) return;

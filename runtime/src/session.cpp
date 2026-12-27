@@ -405,6 +405,7 @@ bool Session::slots_closed() {
 }
 
 void Session::slots_tick() {
+    PassTimer pass_timer("character screen slots");
     if (slots_state_ < 0 || !patches_ || !wide_) return;
     struct Edit { uint64_t rva; uint32_t was, now; };
     static const Edit kEdits[] = {
@@ -530,6 +531,7 @@ bool Session::patch_search_due() {
     return !running && !characters && ++patch_idle_ % 4 == 0;
 }
 void Session::patch_tick() {
+    PassTimer pass_timer("widescreen patch search");
     if (!patches_ || !wide_) return;
     Il2cppBridge br(*machine_); auto& mem = machine_->mem();
     { static int tick = 0; if (std::getenv("GRU_UI_TREE") && ++tick % 6 == 0) ui_tree_dump(*machine_, patch_buf_); }
