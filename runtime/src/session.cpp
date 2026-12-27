@@ -1,4 +1,5 @@
 #include "gru/session.h"
+#include <functional>
 #include "gru/detour.h"
 #include "gru/prof.h"
 #include <array>
@@ -848,12 +849,44 @@ bool Session::run_paused() {
     return pb && machine_->mem().read<uint8_t>(pb) != 0;
 }
 // The first active (on screen) instance of a game screen class, found the way the probes do.
-static uint64_t find_active(Il2cppBridge& br, Machine& m, const char* ns, const char* cls) {
+static uint64_t find_active(Il2cppBridge& br, Machine& m, const char* ns, const char* cls, int nth = 0) {
     auto& mem = m.mem(); uint64_t obj = br.klass("UnityEngine", "Object"), k = br.klass(ns, cls);
     uint64_t find = obj ? br.method(obj, "FindObjectsOfType", 2) : 0; if (!find || !k) return 0;
     uint64_t arr = br.invoke(find, 0, {br.type_object(k), 0}); int n = arr ? mem.read<int32_t>(arr + 0x18) : 0;
-    for (int j = 0; j < n && j < 8; j++) { uint64_t c = mem.read<uint64_t>(arr + 0x20 + 8 * j); uint64_t b = c ? br.call_method(c, "get_isActiveAndEnabled") : 0, p = b ? br.unbox(b) : 0; if (p && mem.read<uint8_t>(p)) return c; }
+    for (int j = 0; j < n && j < 24; j++) { uint64_t c = mem.read<uint64_t>(arr + 0x20 + 8 * j); uint64_t b = c ? br.call_method(c, "get_isActiveAndEnabled") : 0, p = b ? br.unbox(b) : 0; if (p && mem.read<uint8_t>(p) && nth-- == 0) return c; }
     return 0;
+}
+// Development aid (--ui-tree Namespace.Class): prints the object tree under the first active instance of a screen class.
+bool Session::dump_ui_tree(const std::string& full) {
+    Il2cppBridge br(*machine_); auto& mem = machine_->mem(); const size_t dot = full.rfind('.'); if (dot == std::string::npos) return false;
+    const std::string ns = full.substr(0, dot), cls = full.substr(dot + 1);
+    const uint64_t first = find_active(br, *machine_, ns.c_str(), cls.c_str()); if (!first) return false;
+    auto str = [&](uint64_t s) { std::string out; if (!s) return out; const int n = mem.read<int32_t>(s + 0x10); for (int i = 0; i < n && i < 80; i++) { const uint16_t c = mem.read<uint16_t>(s + 0x14 + 2 * i); out += c < 128 ? char(c) : '?'; } return out; };
+    auto boolean = [&](uint64_t b) { const uint64_t p = b ? br.unbox(b) : 0; return p && mem.read<uint8_t>(p); };
+    int printed = 0; const uint64_t idx = machine_->alloc(16);
+    std::function<void(uint64_t, int)> walk = [&](uint64_t t, int depth) {
+        const uint64_t go = t ? br.call_method(t, "get_gameObject") : 0; if (!go || printed > 400) return; printed++;
+        std::fprintf(stderr, "[ui-tree] %*s%s%s  <%llx>\n", depth * 2, "", str(br.call_method(go, "get_name")).c_str(), boolean(br.call_method(go, "get_activeSelf")) ? "" : " (inactive)", (unsigned long long)t);
+        const uint64_t b = br.call_method(t, "get_childCount"), q = b ? br.unbox(b) : 0; const int n = q ? mem.read<int32_t>(q) : 0;
+        for (int i = 0; i < n && i < 60 && depth < 9; i++) { { mem.write<int32_t>(idx, i); if (uint64_t c = br.call_method(t, "GetChild", {idx})) walk(c, depth + 1); } }
+    };
+    for (int nth = 0; nth < 24; nth++) { const uint64_t obj = find_active(br, *machine_, ns.c_str(), cls.c_str(), nth); if (!obj) break; std::fprintf(stderr, "[ui-tree] ---- instance %d\n", nth); walk(br.call_method(obj, "get_transform"), 0); }
+    return true;
+}
+// Development aid (--ui-activate name[@frame]): switches on the first object with this name found under the active canvases (some screens' buttons are hidden on a fresh save).
+bool Session::dev_activate(const std::string& name) {
+    Il2cppBridge br(*machine_); auto& mem = machine_->mem(); const uint64_t idx = machine_->alloc(16);
+    auto str = [&](uint64_t s) { std::string out; if (!s) return out; const int n = mem.read<int32_t>(s + 0x10); for (int i = 0; i < n && i < 80; i++) { const uint16_t c = mem.read<uint16_t>(s + 0x14 + 2 * i); out += c < 128 ? char(c) : '?'; } return out; };
+    uint64_t hit = 0; int visited = 0;
+    std::function<void(uint64_t, int)> walk = [&](uint64_t t, int depth) {
+        if (hit || !t || ++visited > 4000) return; const uint64_t go = br.call_method(t, "get_gameObject"); if (!go) return;
+        if (str(br.call_method(go, "get_name")) == name) { hit = go; return; }
+        const uint64_t b = br.call_method(t, "get_childCount"), q = b ? br.unbox(b) : 0; const int n = q ? mem.read<int32_t>(q) : 0;
+        for (int i = 0; i < n && i < 80 && depth < 12; i++) { mem.write<int32_t>(idx, i); if (uint64_t c = br.call_method(t, "GetChild", {idx})) walk(c, depth + 1); }
+    };
+    for (int nth = 0; nth < 24 && !hit; nth++) { const uint64_t cv = find_active(br, *machine_, "UnityEngine", "Canvas", nth); if (!cv) break; walk(br.call_method(cv, "get_transform"), 0); }
+    if (!hit) { std::fprintf(stderr, "[ui-activate] %s not found\n", name.c_str()); return false; }
+    mem.write<uint8_t>(idx, 1); br.call_method(hit, "SetActive", {idx}); std::fprintf(stderr, "[ui-activate] %s switched on\n", name.c_str()); return true;
 }
 // "Score: 5,234,323 (x57)" read from the run's own score panel, or "" when there is none on screen. The panel's two number displays each remember the last value they were given.
 std::string Session::presence_score() {
