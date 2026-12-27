@@ -915,7 +915,11 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
                 const uint64_t dcls = br.klass("Outfit7.UI", "GameActionButton"), destroy = br.method(obj, "Destroy", 1);
                 const uint64_t comp = (bgo && dcls) ? br.call_method(bgo, "GetComponent", {br.type_object(dcls)}) : 0;
                 if (comp && destroy) br.invoke(destroy, 0, {comp}); else std::fprintf(stderr, "[settings] no game button script found on the copy\n"); }
-            mine[i] = ct; std::fprintf(stderr, "[settings] added row %zu: %s\n", i, rows[i].title.c_str()); }
+            {   // the copy takes the first row's exact size, position and scale, so it is laid out the same at any window size
+                static const char* v2[] = {"anchorMin", "anchorMax", "offsetMin", "offsetMax", "pivot", "sizeDelta"};
+                for (const char* n : v2) { const uint64_t g = br.call_method(wrap_t, (std::string("get_") + n).c_str()), q = g ? br.unbox(g) : 0; if (q) { std::memcpy(mem.ptr(idx + 32, 8), mem.ptr(q, 8), 8); br.call_method(ct, (std::string("set_") + n).c_str(), {idx + 32}); } }
+                const uint64_t g = br.call_method(wrap_t, "get_localScale"), q = g ? br.unbox(g) : 0; if (q) { std::memcpy(mem.ptr(idx + 32, 12), mem.ptr(q, 12), 12); br.call_method(ct, "set_localScale", {idx + 32}); } }
+            settings_dirty_ = true; mine[i] = ct; std::fprintf(stderr, "[settings] added row %zu: %s\n", i, rows[i].title.c_str()); }
         const uint64_t wt = mine[i];
         set_title(wt, rows[i].title, rows[i].header);
         const uint64_t btn = find_child(wt, "CheckmarkCell(Clone)/btn_cellButton"), tick = find_child(wt, "CheckmarkCell(Clone)/btn_cellButton/img_checkmark");
@@ -923,7 +927,8 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
         float r[4]; const char* why = ""; const uint64_t bg = find_child(wt, "CheckmarkCell(Clone)/img_background");
         if (!rows[i].header && bg && project_rect(br, *machine_, bg, 0, r, &why)) { settings_rects_.push_back({r[0], r[1], r[2], r[3]}); } else settings_rects_.push_back({-1, -1, -1, -1});
     }
-    settings_made_ = true;
+    if (const uint64_t lr = br.klass("UnityEngine.UI", "LayoutRebuilder")) { const uint64_t f = br.method(lr, "ForceRebuildLayoutImmediate", 1); if (f && settings_dirty_) br.invoke(f, 0, {content}); }
+    settings_dirty_ = false; settings_made_ = true;
 }
 int Session::game_settings_click(float nx, float ny) const {
     for (size_t i = 0; i < settings_rects_.size(); i++) { const auto& r = settings_rects_[i]; if (r[0] >= 0 && nx >= r[0] && nx <= r[2] && ny >= r[1] && ny <= r[3]) return int(i); }
