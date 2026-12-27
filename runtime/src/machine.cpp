@@ -366,7 +366,7 @@ uint64_t Machine::call(uint64_t fn, std::initializer_list<uint64_t> args) {
                 counts.clear(); total = 0;
             } else { counts[{cur_, where2(st.pc), where2(st.x[30])}]++; total++; }
             threads_[cur_].st = st; halt_ = Halt::Switch; }
-        if (preempt_request.exchange(false) && halt_ == Halt::None && depth_ == 0) { threads_[cur_].st = c.save(); halt_ = Halt::Switch; }   // time slice over
+        if (preempt_request.exchange(false) && halt_ == Halt::None && depth_ == 0) { threads_[cur_].st = c.save(); halt_ = Halt::Switch; if (g_prof.on) { const auto& sp = threads_[cur_].st; pc_hist_[sp.pc & ~0xffull]++; lr_hist_[sp.x[30] & ~0xffull]++; pc_total_++; } }   // time slice over
         if (dump_request.exchange(false) && halt_ == Halt::None) {
             CpuState st = c.save(); auto where = [&](uint64_t pc) { for (auto& im : images_) if (pc >= im->base && pc < im->base + im->memory.size()) { char b[96]; std::snprintf(b, sizeof b, "%s+0x%llx", im->name.c_str(), (unsigned long long)(pc - im->base)); return std::string(b); } return std::string("?"); };
             std::fprintf(stderr, "[gru] watchdog: thread %d pc=0x%llx (%s) lr=0x%llx (%s) sp=0x%llx\n", cur_, (unsigned long long)st.pc, where(st.pc).c_str(), (unsigned long long)st.x[30], where(st.x[30]).c_str(), (unsigned long long)st.sp);
@@ -394,6 +394,17 @@ uint64_t Machine::call(uint64_t fn, std::initializer_list<uint64_t> args) {
             for (auto& t : threads_) std::fprintf(stderr, "[gru]   thread %d state=%d key=0x%llx pc=0x%llx lr=0x%llx\n", t.id, int(t.state), (unsigned long long)t.key, (unsigned long long)t.st.pc, (unsigned long long)t.st.x[30]);
             return 0; }
     }
+}
+
+std::string Machine::pc_top(int n) {
+    std::string out; char b[200];
+    auto where = [&](uint64_t pc) { for (auto& im : images_) if (pc >= im->base && pc < im->base + im->memory.size()) { char nb[96]; std::snprintf(nb, sizeof nb, "%s+0x%llx", im->name.c_str(), (unsigned long long)(pc - im->base)); return std::string(nb); } return std::string("?"); };
+    auto top = [&](const std::map<uint64_t, int>& h, const char* label) {
+        std::vector<std::pair<int, uint64_t>> v; for (auto& [k, c] : h) v.push_back({c, k}); std::sort(v.begin(), v.end(), [](auto& a, auto& b) { return a.first > b.first; });
+        out += label; for (int i = 0; i < n && i < int(v.size()); i++) { std::snprintf(b, sizeof b, " %s %d%%", where(v[i].second).c_str(), 100 * v[i].first / std::max(1, pc_total_)); out += b; }
+    };
+    std::snprintf(b, sizeof b, "%d samples; ", pc_total_); out += b; top(pc_hist_, "running in"); out += " | called from"; top(lr_hist_, "");
+    return out;
 }
 
 void Machine::report_null_pc() {

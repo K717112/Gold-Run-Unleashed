@@ -247,7 +247,7 @@ void Session::frame() {
     const auto steady = [] { return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
     audio_pump(*machine_, steady());   // real time: the speakers play at real speed
     const bool prof = g_prof.on;
-    if (prof) { g_prof.code_reads = g_prof.gl_ns = g_prof.other_ns = 0; std::fill(g_prof.by_stub.begin(), g_prof.by_stub.end(), 0); }
+    if (prof) { g_prof.code_reads = g_prof.gl_ns = g_prof.other_ns = 0; std::fill(g_prof.by_stub.begin(), g_prof.by_stub.end(), 0); machine_->pc_clear(); }
     const auto t0 = steady();
     machine_->call(render_, {jvm_->env(), player_});
     static long n = 0, logged = 0; n++;
@@ -264,6 +264,7 @@ void Session::frame() {
             for (int k = 0; k < 3; k++) if (bn[k] > 1000000) std::fprintf(stderr, " %s %.0f ms", machine_->stub_name(best[k]).c_str(), ms(bn[k]));
             { std::fprintf(stderr, " | guest time by thread:"); for (size_t i = 0; i < frame_rn.size(); i++) if (frame_rn[i] > 5000000) std::fprintf(stderr, " #%zu %.0f ms", i, ms(frame_rn[i])); }
             std::fprintf(stderr, "\n");
+            if (machine_->pc_total_ >= 8) std::fprintf(stderr, "[hitch-pc] frame %ld: %s\n", n, machine_->pc_top(6).c_str());
         }
         if (n % 1800 == 0) machine_->print_memory();
         if (n % 300 == 0) { std::fprintf(stderr, "[dyn] translating %llu blocks: decode %.0f ms, ir passes %.0f ms, x86 emit %.0f ms\n", (unsigned long long)gru_dyn_blocks, double(gru_dyn_ns[0]) / 1e6, double(gru_dyn_ns[1]) / 1e6, double(gru_dyn_ns[2]) / 1e6); gru_dyn_ns[0] = gru_dyn_ns[1] = gru_dyn_ns[2] = 0; gru_dyn_blocks = 0; std::fprintf(stderr, "[prof] last 300 frames, per frame: %.1f ms total = graphics calls %.1f + other runtime calls %.1f + game code %.1f; new instructions translated %lld\n", ms(sum_took) / 300, ms(sum_gl) / 300, ms(sum_other) / 300, ms(sum_took - sum_gl - sum_other) / 300, static_cast<long long>(sum_reads)); sum_took = sum_gl = sum_other = sum_reads = 0;

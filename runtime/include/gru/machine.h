@@ -67,6 +67,9 @@ public:
     // stopped and the next runnable one gets its turn (the real system does this with its scheduler). GRU_NO_PREEMPT=1 turns it off.
     std::atomic<bool> preempt_request{false}; std::atomic<bool> preempt_stop{false}; std::thread preempt_thread;
     void start_preemption();
+    std::map<uint64_t, int> pc_hist_, lr_hist_; int pc_total_ = 0;   // debug mode: where the guest was at each time-slice change (256-byte buckets of the pc and of its caller), per frame
+    void pc_clear() { pc_hist_.clear(); lr_hist_.clear(); pc_total_ = 0; }
+    std::string pc_top(int n);
     std::vector<int64_t> run_ns_;   // debug mode: how long each guest thread has run (host time), to see what extra cores could take over
     std::atomic<bool> dump_request{false};   // set from a watchdog thread: print where each guest thread is, then carry on
     void request_dump() { dump_request = true; cur_cpu_->halt(); }
