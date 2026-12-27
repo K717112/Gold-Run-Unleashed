@@ -857,7 +857,8 @@ static uint64_t find_active(Il2cppBridge& br, Machine& m, const char* ns, const 
     return 0;
 }
 // Development aid (--ui-tree Namespace.Class): prints the object tree under the first active instance of a screen class.
-bool Session::dump_ui_tree(const std::string& full) {
+bool Session::dump_ui_tree(const std::string& full_arg) {
+    const bool comps = full_arg.find("+c") != std::string::npos; const std::string full = comps ? full_arg.substr(0, full_arg.find("+c")) : full_arg;   // "Class+c" also lists each object's components
     Il2cppBridge br(*machine_); auto& mem = machine_->mem(); const size_t dot = full.rfind('.'); if (dot == std::string::npos) return false;
     const std::string ns = full.substr(0, dot), cls = full.substr(dot + 1);
     const uint64_t first = find_active(br, *machine_, ns.c_str(), cls.c_str()); if (!first) return false;
@@ -867,9 +868,14 @@ bool Session::dump_ui_tree(const std::string& full) {
     std::function<void(uint64_t, int)> walk = [&](uint64_t t, int depth) {
         const uint64_t go = t ? br.call_method(t, "get_gameObject") : 0; if (!go || printed > 400) return; printed++;
         std::fprintf(stderr, "[ui-tree] %*s%s%s  <%llx>\n", depth * 2, "", str(br.call_method(go, "get_name")).c_str(), boolean(br.call_method(go, "get_activeSelf")) ? "" : " (inactive)", (unsigned long long)t);
+        if (comps) { const uint64_t comp = br.klass("UnityEngine", "Component"); const uint64_t arr = comp ? br.call_method(go, "GetComponents", {br.type_object(comp)}) : 0; const int cn = arr ? mem.read<int32_t>(arr + 0x18) : 0;
+            std::string names; for (int j = 0; j < cn && j < 12; j++) names += br.class_name(mem.read<uint64_t>(arr + 0x20 + 8 * j)) + " "; std::fprintf(stderr, "[ui-tree] %*s  = %s\n", depth * 2, "", names.c_str()); }
         const uint64_t b = br.call_method(t, "get_childCount"), q = b ? br.unbox(b) : 0; const int n = q ? mem.read<int32_t>(q) : 0;
         for (int i = 0; i < n && i < 60 && depth < 9; i++) { { mem.write<int32_t>(idx, i); if (uint64_t c = br.call_method(t, "GetChild", {idx})) walk(c, depth + 1); } }
     };
+    if (comps) for (int nth = 0; nth < 24; nth++) {   // the objects of this class itself: their exact class and what they hang on
+        const uint64_t o = find_active(br, *machine_, ns.c_str(), cls.c_str(), nth); if (!o) break; const uint64_t go = br.call_method(o, "get_gameObject");
+        std::fprintf(stderr, "[ui-tree] object %d: class %s on %s\n", nth, br.class_name(o).c_str(), go ? str(br.call_method(go, "get_name")).c_str() : "?"); }
     for (int nth = 0; nth < 24; nth++) { const uint64_t obj = find_active(br, *machine_, ns.c_str(), cls.c_str(), nth); if (!obj) break; std::fprintf(stderr, "[ui-tree] ---- instance %d\n", nth); walk(br.call_method(obj, "get_transform"), 0); }
     return true;
 }
