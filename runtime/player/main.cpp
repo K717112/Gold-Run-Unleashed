@@ -59,7 +59,22 @@ bool g_discord_on = true;
 // Graphics rows on the game's Settings page: values live in settings/graphics.json (next to launcher.json) and apply the next time the game starts.
 struct GfxChoice { double render = 2.0; std::string aa = "off"; int fps = 60; bool wide = false; };
 static GfxChoice g_gfx_now, g_gfx_start;
-enum Row { kAudioHdr, kMusicVol, kSfxVol, kGfxHdr, kRender, kAA, kFps, kWide, kFull, kGeneralHdr, kDiscord, kAds, kPur };   // the rows we add to the game's Settings page, in order
+gru_controls::Controls g_controls = gru_controls::defaults();   // the keys and buttons the player chose (settings/controls.json); the defaults when there is no file
+static int g_ctl_capture = -1; static unsigned long long g_ctl_capture_t = 0; static std::string g_ctl_file;   // the action waiting for its next key or button; when that started; where controls.json is kept
+static std::string ctl_upper(std::string s) { for (auto& c : s) c = char(std::toupper((unsigned char)c)); return s; }
+static unsigned long long ctl_now() { return (unsigned long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+static std::string ctl_text(int act) {
+    using namespace gru_controls; if (act == g_ctl_capture) return ctl_upper(std::string(actions()[act].name)) + ": PRESS A KEY OR BUTTON";
+    std::string keys, pads; for (int s = 0; s < 2; s++) { if (g_controls.b[act].keys[s]) keys += (keys.empty() ? "" : ", ") + key_name(g_controls.b[act].keys[s]); if (g_controls.b[act].pads[s]) pads += (pads.empty() ? "" : ", ") + pad_name(g_controls.b[act].pads[s]); }
+    if (keys.empty()) keys = "-"; return ctl_upper(std::string(actions()[act].name)) + ": " + ctl_upper(keys) + (pads.empty() ? "" : "  |  " + ctl_upper(pads)); }
+static void ctl_save() { if (g_ctl_file.empty()) return; std::string err; if (!gru_controls::save(std::filesystem::u8path(g_ctl_file), g_controls, err)) std::fprintf(stderr, "[input] could not save the controls: %s\n", err.c_str()); }
+static void ctl_key(int vk) {   // a key pressed while a Controls row is waiting; true use: Esc cancels
+    if (g_ctl_capture < 0) return; if (vk == 0x1B) { g_ctl_capture = -1; return; } if (!gru_controls::valid_key(vk)) return;
+    const int act = g_ctl_capture; g_ctl_capture = -1; const int took = gru_controls::assign_key(g_controls, act, 0, vk); ctl_save();
+    std::fprintf(stderr, "[input] %s: key %s%s\n", gru_controls::actions()[act].name, gru_controls::key_name(vk).c_str(), took >= 0 ? " (taken from another action)" : ""); }
+static void ctl_pad(int mask) { if (g_ctl_capture < 0 || !gru_controls::valid_pad(mask)) return; const int act = g_ctl_capture; g_ctl_capture = -1; const int took = gru_controls::assign_pad(g_controls, act, 0, mask); ctl_save();
+    std::fprintf(stderr, "[input] %s: button %s%s\n", gru_controls::actions()[act].name, gru_controls::pad_name(mask).c_str(), took >= 0 ? " (taken from another action)" : ""); }
+enum Row { kAudioHdr, kMusicVol, kSfxVol, kGfxHdr, kRender, kAA, kFps, kWide, kFull, kGeneralHdr, kDiscord, kAds, kPur, kCtlHdr, kCtlFirst, kCtlReset = kCtlFirst + gru_controls::kActionCount };   // the rows we add to the game's Settings page, in order
 // Music and sound-effect volume in percent (the game itself only has on and off); kept in settings/audio.json and applied to the game's audio mixer.
 static int g_music_vol = 100, g_sfx_vol = 100;
 static std::string audio_file(const std::string& launcher_settings) { return launcher_settings.empty() ? std::string() : [&] { const auto u = (std::filesystem::u8path(launcher_settings).parent_path() / "audio.json").u8string(); return std::string(u.begin(), u.end()); }(); }
@@ -115,6 +130,9 @@ static std::vector<gru::GameSettingsRow> settings_rows() {
     r.push_back({"DISCORD PRESENCE", false, g_discord_on});
     { gru::GameSettingsRow x{"WATCHING AN AD: " + offer_text(g_ads_now)}; x.has_tick = false; r.push_back(x); }
     { gru::GameSettingsRow x{"BUYING SOMETHING: " + offer_text(g_pur_now)}; x.has_tick = false; r.push_back(x); }
+    r.push_back({"CONTROLS", true, false});
+    for (int i = 0; i < gru_controls::kActionCount; i++) { gru::GameSettingsRow x{ctl_text(i)}; x.has_tick = false; r.push_back(x); }
+    { gru::GameSettingsRow x{"RESET CONTROLS TO DEFAULT"}; x.has_tick = false; r.push_back(x); }
     { gru::GameSettingsRow x{"CHANGES APPLY WHEN YOU START THE GAME AGAIN", true, false}; x.hidden = !restart_pending(); r.push_back(x); }
     { gru::GameSettingsRow x{"", true, false}; x.spacer = true; r.push_back(x); }
     return r; }
@@ -122,6 +140,7 @@ static std::vector<gru::GameSettingsRow> settings_rows() {
 static void restart_watch(gru::Session& session, const Args& a) {
     static bool was_open = false; static std::string asked;
     const bool open = session.settings_open();
+    if (!open) g_ctl_capture = -1;   // Settings closed while a Controls row was waiting: stop waiting
     if (was_open && !open && !a.restart_flag.empty() && restart_pending()) {
         const std::string key = std::to_string(g_gfx_now.render) + g_gfx_now.aa + std::to_string(g_gfx_now.fps) + (g_gfx_now.wide ? "w" : "n") + g_ads_now + g_pur_now;
         if (key != asked) { asked = key; session.restart_prompt(); } }
@@ -139,6 +158,8 @@ static bool settings_row_clicked(int row, const Args& a, std::unique_ptr<gru::Di
     if (row == kFull) {
         const bool fs = !g_window_fs; window_fullscreen(fs);
         save_gfx_key(file, "window_mode", fs ? "borderless" : "windowed"); std::fprintf(stderr, "[settings] fullscreen %s\n", fs ? "borderless" : "off"); return true; }
+    if (row >= kCtlFirst && row < kCtlReset) { g_ctl_capture = row - kCtlFirst; g_ctl_capture_t = ctl_now(); return true; }
+    if (row == kCtlReset) { g_ctl_capture = -1; g_controls = gru_controls::defaults(); ctl_save(); std::fprintf(stderr, "[input] controls reset to the defaults\n"); return true; }
     if (row == kAds) { g_ads_now = next_offer(g_ads_now); save_shared_key(a.launcher_settings, "ads", g_ads_now); std::fprintf(stderr, "[settings] ads %s\n", g_ads_now.c_str()); return true; }
     if (row == kPur) { g_pur_now = next_offer(g_pur_now); save_shared_key(a.launcher_settings, "purchases", g_pur_now); std::fprintf(stderr, "[settings] purchases %s\n", g_pur_now.c_str()); return true; }
     return false; }
@@ -150,7 +171,6 @@ static bool settings_focus_key(gru::Session& session, int code, const Args& a, s
     if ((code == 3 || code == 4) && sf != kMusicVol && sf != kSfxVol) return false;
     if (!settings_row_clicked(sf, a, discord, code == 3 ? -1 : code == 4 ? 1 : 0)) return false;
     session.game_settings_pop(sf); session.game_settings_tick(settings_rows()); return true; }
-gru_controls::Controls g_controls = gru_controls::defaults();   // the keys and buttons the player chose (settings/controls.json); the defaults when there is no file
 
 gru::Offer offer(const std::string& s) { return s == "ask" ? gru::Offer::Ask : s == "give" ? gru::Offer::Give : gru::Offer::Off; }
 
@@ -263,6 +283,9 @@ static void poll_pad(bool in_run) {
     PadState s; if (!read_pad(s)) { if (had) { had = false; prev = PadState(); std::fprintf(stderr, "[input] gamepad disconnected\n"); } return; } if (!had) std::fprintf(stderr, "[input] gamepad connected\n"); had = true;
     static int said = 0; if (said < 40 && (s.buttons != prev.buttons)) { said++; std::fprintf(stderr, "[input] gamepad buttons 0x%05x stick %d,%d%s\n", s.buttons, s.lx, s.ly, in_run ? " (in a run)" : ""); }
     const ULONGLONG now = GetTickCount64();
+    if (g_ctl_capture >= 0) {   // a Controls row is waiting: the next new button is its button, and nothing else happens meanwhile
+        if (ctl_now() - g_ctl_capture_t > 300) for (int bit = 0; bit < 18; bit++) { const int m = 1 << bit; if (gru_controls::valid_pad(m) && (s.buttons & m) && !(prev.buttons & m)) { ctl_pad(m); break; } }
+        prev = s; return; }
     // the stick counts as one direction at a time, the one it leans furthest into: a left / right push that drifts a little upwards no longer jumps.
     // Vertical needs a firmer push (and clearly more than the sideways part) than horizontal.
     auto down = [](const PadState& p, int d) {
@@ -418,6 +441,7 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 for (const auto& k : edit) if (wp == k.first && !(GetKeyState(VK_MENU) & 0x8000)) { gru::overlay::key(k.second); return 0; }
             }
             if (lp & (1 << 30)) return 0;   // ignore key repeat
+            if (g_ctl_capture >= 0) { if (ctl_now() - g_ctl_capture_t > 300) ctl_key(int(wp)); return 0; }   // a Controls row is waiting for its key
             if (wp == VK_F1 && g_debug_menu) { if (g_shown) push(117); return 0; }
             if (wp == VK_F12) { push(111); return 0; }
             if (wp == VK_F9) { push(112); return 0; }
@@ -473,6 +497,8 @@ int main(int argc, char** argv) {
 #endif
     Args a; if (!parse(argc, argv, a)) return 2;
     if (!a.controls.empty()) { g_controls = gru_controls::load(a.controls); if (!gru_controls::is_default(g_controls)) std::fprintf(stderr, "[input] custom keys and buttons loaded from %s\n", a.controls.c_str()); }
+    if (a.controls.empty() && !a.launcher_settings.empty()) { const auto u = (std::filesystem::u8path(a.launcher_settings).parent_path() / "controls.json").u8string(); a.controls.assign(u.begin(), u.end()); }
+    g_ctl_file = a.controls; if (!a.controls.empty()) g_controls = gru_controls::load(std::filesystem::u8path(a.controls));
     start_logging(a);
     // Native OpenGL needs a 4.3 core context. When the PC cannot give one the game starts on Direct3D 11 instead; the log says so, and so does the window title.
     std::string fallback_note;
@@ -723,6 +749,8 @@ int main(int argc, char** argv) {
                 static const float dx[] = {-1, 1, 0, 0}, dy[] = {0, 0, -1, 1}; int k = i - st.frame; if (k >= 0 && k <= 5) { float t = k <= 4 ? k * 0.25f : 1.0f, d = a.opt.height * 0.18f;
                     session.touch(k == 0 ? gru::kActionDown : k == 5 ? gru::kActionUp : gru::kActionMove, 1, a.opt.width * 0.5f + dx[st.code & 3] * d * t, a.opt.height * 0.55f + dy[st.code & 3] * d * t); } }
             else if (st.what == "wide") { if (i == st.frame) { session.wide_probe(); session.widescreen(st.code != 0); session.wide_probe(); } }
+            else if (st.what == "ctlkey") { if (i == st.frame) { g_ctl_capture_t = 0; ctl_key(st.code); } }   // development aid: a key pressed while a Controls row is waiting
+            else if (st.what == "ctlpad") { if (i == st.frame) { g_ctl_capture_t = 0; ctl_pad(st.code); } }
             else if (st.what == "esc") { if (i == st.frame) session.escape(); }   // development aid: the Esc key
             else if (st.what == "resize") { if (i == st.frame) session.resize(int(st.x), int(st.y)); }
             else if (st.what == "cheat") { if (i == st.frame) { std::fprintf(stderr, "[cheat] asked %d %d -> %d\n", st.code, int(st.y), session.cheat(st.code, (long long)st.y, false)); } if (i == st.frame + 2) { const auto v = session.cheat_values(); for (size_t k = 0; k < v.size(); k++) std::fprintf(stderr, "[cheat] %s = %lld\n", gru::kCheatItems[k].name, v[k]); } }
