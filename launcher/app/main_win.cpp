@@ -43,7 +43,7 @@ using namespace gru_launcher;
 namespace {
 enum Id { kTabHome = 90, kTabOptions, kTabPatches, kTabEvents, kTabAssets, kTabMods, kTabCreator,
           kInstall = 100, kPlay, kApi, kRatio, kMode, kScale, kRender, kAA, kVsync, kWide, kWidePatches, kFps, kDebug, kDiscord, kPurchases, kAds, kTheme, kAccent, kImportMod, kRemoveMod, kModUp, kModDown, kOpenFolder, kOpenLogs, kInvite, kOpenMods, kOpenDev,
-          kModsEmpty, kModsHint, kStatus, kDetail, kProgress, kModList, kName, kModId, kAuthor, kDescription, kCreate, kCreateResult, kUpdate, kUpdateText, kReloadAssets, kCarnival, kFireworks, kCheckUpdate, kVersion, kPopInstall, kPopLater, kPopIgnore, kPopNotes, kPopTitle, kPopInfo, kAutoUpdate, kChannel, kBackups, kMainEvent, kTrackEvent, kMeowathon, kRoad, kMainDays, kTrackDays, kMeowathonDays, kRoadDays, kMainEnds, kTrackEnds, kMeowathonEnds, kRoadEnds, kRewards, kRestartEvents, kSoccer, kOffer, kOutfits = kOffer + 4, kArena, kCity, kQuestItems, kSideMode, kSideEdit, kAssetList, kAddAssets, kRemoveAssets, kAssetNote, kAssetPicks, kSideWorld, kSideWorldEnd = kSideWorld + 20, kDebugMenu, kHeading = 1, kControls};
+          kModsEmpty, kModsHint, kStatus, kDetail, kProgress, kModList, kName, kModId, kAuthor, kDescription, kCreate, kCreateResult, kUpdate, kUpdateText, kReloadAssets, kCarnival, kFireworks, kCheckUpdate, kVersion, kPopInstall, kPopLater, kPopIgnore, kPopNotes, kPopTitle, kPopInfo, kAutoUpdate, kChannel, kBackups, kMainEvent, kTrackEvent, kMeowathon, kRoad, kMainDays, kTrackDays, kMeowathonDays, kRoadDays, kMainEnds, kTrackEnds, kMeowathonEnds, kRoadEnds, kRewards, kRestartEvents, kSoccer, kOffer, kOutfits = kOffer + 4, kArena, kCity, kQuestItems, kSideMode, kSideEdit, kAssetList, kAddAssets, kRemoveAssets, kAssetNote, kAssetPicks, kSideWorld, kSideWorldEnd = kSideWorld + 20, kDebugMenu, kHeading = 1, kControls, kMusicVol, kSfxVol};
 constexpr UINT WM_ASSETS_PROGRESS = WM_APP + 8, WM_ASSETS_DONE = WM_APP + 9;
 constexpr UINT WM_INSTALL_DONE = WM_APP + 1, WM_INSTALL_PROGRESS = WM_APP + 2, WM_UPDATE_FOUND = WM_APP + 3, WM_UPDATE_PROGRESS = WM_APP + 4, WM_UPDATE_READY = WM_APP + 5, WM_UPDATE_FAILED = WM_APP + 6, WM_UPDATE_CHECKED = WM_APP + 7;
 
@@ -65,7 +65,7 @@ Palette make_palette(const std::string& theme, const std::string& accent) {
     return p;
 }
 
-Layout g_layout; Graphics g_gfx; LauncherSettings g_set; Events g_events;
+Layout g_layout; AudioLevels g_audio; Graphics g_gfx; LauncherSettings g_set; Events g_events;
 const std::string g_version = GRU_VERSION;   // the release this launcher belongs to ("dev" for a local build, which never updates)
 enum class Latest { Unknown, Checking, Yes, No, Failed, Dev };   // is this build the newest one on its channel?
 std::string g_check_error; Latest g_latest = Latest::Unknown; HWND g_version_text;
@@ -79,7 +79,7 @@ std::vector<unsigned char> g_banner_src, g_banner; int g_bw = 0, g_bh = 0; int g
 std::atomic<bool> g_busy{false}; std::string g_install_error; bool g_ready = false; int g_tab = 0;
 std::mutex g_step_mu; std::string g_step; std::vector<HWND> g_pages[7];   // Home, Options, Patches, Events, Assets, Mods, Creator
 std::vector<ModInfo> g_mod_list; std::vector<HBITMAP> g_mod_icons; HWND g_mods_empty;
-const int kRow = 68, kModsH = 274, kPlainH = 362, kModsTabH = 400, kEventsTabH = 480, kAssetsTabH = 422; DWORD g_style = 0;
+const int kRow = 68, kModsH = 274, kPlainH = 362, kOptionsH = 460, kModsTabH = 400, kEventsTabH = 480, kAssetsTabH = 422; DWORD g_style = 0;
 // Features that are not built yet stay out of sight (their saved values are kept). Flip this to see them.
 constexpr bool kShowUnfinished = false;
 constexpr bool kDiscordReady = true;   // Discord Rich Presence works once runtime/src/discord.cpp has the Application ID; turn this on in the same change
@@ -130,7 +130,7 @@ void apply_theme() {
     g_bg_brush = CreateSolidBrush(g_p.bg); g_surface_brush = CreateSolidBrush(g_p.surface);
     SetClassLongPtrW(g_win, GCLP_HBRBACKGROUND, LONG_PTR(g_bg_brush));
     const wchar_t* combo_theme = g_p.dark ? L"DarkMode_CFD" : L"Explorer"; const wchar_t* list_theme = g_p.dark ? L"DarkMode_Explorer" : L"Explorer";
-    for (int id : {kApi, kRatio, kMode, kScale, kRender, kAA, kAds, kPurchases, kTheme, kAccent, kChannel, kMainEvent, kTrackEvent, kMeowathon, kRoad, kMainDays, kTrackDays, kMeowathonDays, kRoadDays, kArena, kCity, kQuestItems, kSoccer, kFireworks, kCarnival, kSideMode}) if (HWND c = GetDlgItem(g_win, id)) SetWindowTheme(c, combo_theme, nullptr);
+    for (int id : {kMusicVol, kSfxVol, kApi, kRatio, kMode, kScale, kRender, kAA, kAds, kPurchases, kTheme, kAccent, kChannel, kMainEvent, kTrackEvent, kMeowathon, kRoad, kMainDays, kTrackDays, kMeowathonDays, kRoadDays, kArena, kCity, kQuestItems, kSoccer, kFireworks, kCarnival, kSideMode}) if (HWND c = GetDlgItem(g_win, id)) SetWindowTheme(c, combo_theme, nullptr);
     for (int id : {kName, kModId, kAuthor, kDescription}) if (HWND c = GetDlgItem(g_win, id)) SetWindowTheme(c, combo_theme, nullptr);
     for (int id : {kAssetList, kAssetPicks}) if (HWND c = GetDlgItem(g_win, id)) SetWindowTheme(c, list_theme, nullptr);
     dark_menus(g_p.dark);
@@ -142,7 +142,7 @@ void apply_theme() {
 }
 
 void fit_window(int t) {   // the Events and Mods tabs need more room than the others
-    RECT r{0, 0, S(W), S(kTop + (t == 5 ? kModsTabH : t == 3 ? kEventsTabH : t == 4 ? kAssetsTabH : kPlainH))}; AdjustWindowRect(&r, g_style, FALSE);
+    RECT r{0, 0, S(W), S(kTop + (t == 5 ? kModsTabH : t == 3 ? kEventsTabH : t == 4 ? kAssetsTabH : t == 1 ? kOptionsH : kPlainH))}; AdjustWindowRect(&r, g_style, FALSE);
     SetWindowPos(g_win, nullptr, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
@@ -295,7 +295,7 @@ void refresh_status() {
 }
 
 void save_all() {   // every launcher and graphics setting goes to settings\*.json; say so if that fails
-    std::string e1, e2; bool a = save_graphics(g_layout, g_gfx, e1), b = save_launcher(g_layout, g_set, e2); static bool warned = false;
+    std::string e1, e2, e3; bool a = save_graphics(g_layout, g_gfx, e1), b = save_launcher(g_layout, g_set, e2); save_audio(g_layout, g_audio, e3); static bool warned = false;
     if (!(a && b) && !warned) { warned = true; MessageBoxW(g_win, widen("Your settings could not be saved:\n" + (a ? e2 : e1) + "\n\nCheck that the launcher folder is writable.").c_str(), L"Gold Run: Unleashed", MB_ICONWARNING); }
 }
 
@@ -521,6 +521,8 @@ void read_controls() {   // only controls that are on screen are read; everythin
     if (has(kVsync)) g_gfx.vsync = checked(kVsync);
     if (has(kWide)) g_gfx.widescreen = checked(kWide); sync_widescreen();
     if (has(kWidePatches)) g_gfx.widescreen_patches = checked(kWidePatches);
+    if (has(kMusicVol)) g_audio.music = std::clamp(100 - 10 * sel(kMusicVol), 0, 100);
+    if (has(kSfxVol)) g_audio.sfx = std::clamp(100 - 10 * sel(kSfxVol), 0, 100);
     if (has(kFps)) { static const int caps[] = {30, 60, 90, 120}; g_gfx.frame_limit = caps[std::clamp(sel(kFps), 0, 3)]; }
     read_events();
     if (has(kDiscord)) g_set.discord_presence = checked(kDiscord);
@@ -824,7 +826,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     std::string err; if (!g_layout.create(err)) { MessageBoxW(nullptr, widen("This folder is not writable. Move Gold Run: Unleashed somewhere you can write to.\n\n" + err).c_str(), L"Gold Run: Unleashed", MB_ICONERROR); return 1; }
     INITCOMMONCONTROLSEX icc{sizeof icc, ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES}; InitCommonControlsEx(&icc);
     g_font = font(10, FW_NORMAL); g_bold = font(10, FW_SEMIBOLD); g_big = font(13, FW_SEMIBOLD); g_small = font(8, FW_SEMIBOLD);
-    g_gfx = load_graphics(g_layout); g_set = load_launcher(g_layout); g_events = load_events(g_layout); load_banner(); g_p = make_palette(g_set.theme, g_set.accent);
+    g_gfx = load_graphics(g_layout); g_audio = load_audio(g_layout); g_set = load_launcher(g_layout); g_events = load_events(g_layout); load_banner(); g_p = make_palette(g_set.theme, g_set.accent);
     g_bg_brush = CreateSolidBrush(g_p.bg); g_surface_brush = CreateSolidBrush(g_p.surface);
     WNDCLASSW wc{}; wc.lpfnWndProc = proc; wc.hInstance = inst; wc.lpszClassName = L"GoldRunUnleashedLauncher"; wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1)); wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512)); wc.hbrBackground = g_bg_brush; RegisterClassW(&wc);
     const int H = kTop + kPlainH;
@@ -862,7 +864,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     { static const int caps[] = {30, 60, 90, 120}; int fi = 1, best = 1 << 30;   // the closest listed limit to what is saved (0 = no limit)
       for (int i = 0; i < 4; i++) { int d = std::abs(caps[i] - (g_gfx.frame_limit == 0 ? 120 : g_gfx.frame_limit)); if (d < best) { best = d; fi = i; } }
       label(1, L"FPS cap", lx, gy, 104); combo(1, kFps, lx + cb, gy, cwid, {L"30 FPS", L"60 FPS (default)", L"90 FPS", L"120 FPS"}, fi); }
-    heading(1, L"CONTROLS", lx, y + 280, 270); button(1, L"Change keys and buttons...", lx, y + 306, 220, 30, kControls);
+    heading(1, L"AUDIO", lx, y + 280, 270); std::initializer_list<const wchar_t*> pct = {L"100%", L"90%", L"80%", L"70%", L"60%", L"50%", L"40%", L"30%", L"20%", L"10%", L"0% (silent)"};
+    label(1, L"Music", lx, y + 306, 104); combo(1, kMusicVol, lx + cb, y + 306, cwid, pct, std::clamp((100 - g_audio.music) / 10, 0, 10));
+    label(1, L"Sound effects", lx, y + 340, 104); combo(1, kSfxVol, lx + cb, y + 340, cwid, pct, std::clamp((100 - g_audio.sfx) / 10, 0, 10));
+    heading(1, L"CONTROLS", lx, y + 384, 270); button(1, L"Change keys and buttons...", lx, y + 410, 220, 30, kControls);
     int oy = y;
     if (kShowUnfinished) check(1, L"Vertical sync", lx, y + 270, 270, kVsync, g_gfx.vsync);
     if (kShowUnfinished || kDiscordReady) {

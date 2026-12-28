@@ -68,6 +68,12 @@ static void load_audio_volumes(const std::string& launcher_settings) {
         g_music_vol = std::clamp(j.value("music", 100), 0, 100); g_sfx_vol = std::clamp(j.value("sfx", 100), 0, 100); } catch (...) {} }
 static void save_audio_volumes(const std::string& launcher_settings) {
     const std::string f = audio_file(launcher_settings); if (f.empty()) return; try { nlohmann::json j = {{"music", g_music_vol}, {"sfx", g_sfx_vol}}; std::ofstream out(std::filesystem::u8path(f), std::ios::trunc); out << j.dump(2); } catch (...) {} }
+// The launcher's Options tab changes the same file while the game runs: look at it now and then.
+static void audio_follow(const std::string& launcher_settings) {
+    static std::filesystem::file_time_type seen{}; static bool first = true; const std::string f = audio_file(launcher_settings); if (f.empty()) return;
+    std::error_code ec; const auto t = std::filesystem::last_write_time(std::filesystem::u8path(f), ec); if (ec) return;
+    if (first) { first = false; seen = t; return; }
+    if (t != seen) { seen = t; load_audio_volumes(launcher_settings); std::fprintf(stderr, "[audio] volumes changed in the launcher: music %d%%, sound effects %d%%\n", g_music_vol, g_sfx_vol); } }
 static std::string volume_text(const char* name, int v) { return std::string(name) + ": - " + std::to_string(v) + "% +"; }
 static std::atomic<bool> g_window_fs{false};   // the window is full screen right now (set by the window code; the Window mode row shows it)
 // Ads and purchases ("give" = instant, "ask", "off" = offline) live in launcher.json with the launcher; they apply the next time the game starts.
@@ -645,6 +651,7 @@ int main(int argc, char** argv) {
             if (discord && g_discord_on && discord->enabled() && hidden_at >= 0 && frames % 60 == 30) { static const gru::Presence kPhase[] = {gru::Presence::Menus, gru::Presence::Characters, gru::Presence::Run}; { int ph = std::clamp(session.presence_phase(), 0, 2); discord->set(kPhase[ph], ph == 2 ? session.presence_score() : std::string()); } }
             if (hidden_at >= 0 && a.widescreen_patches && (frames % 30 == 0 || (gru::g_patch_soon > 0 && gru::g_patch_soon-- % 4 == 0))) session.patch_tick();
             if (hidden_at >= 0 && a.widescreen_patches && gru::g_screen_soon > 0 && gru::g_screen_soon-- % 4 == 0) session.event_screens_tick();
+            if (hidden_at >= 0 && frames % 60 == 20) audio_follow(a.launcher_settings);
             if (hidden_at >= 0 && frames % 10 == 3) session.apply_audio_volumes(g_music_vol, g_sfx_vol);
             if (hidden_at >= 0) { session.game_settings_follow(); if (frames % 10 == 5) { session.game_settings_tick(settings_rows()); restart_watch(session, a); } }
             if (hidden_at >= 0 && a.widescreen_patches && (frames % 6 == 3 || session.slots_closed())) session.slots_tick();
@@ -697,6 +704,7 @@ int main(int argc, char** argv) {
         if (a.widescreen_patches && i > 450 && (i % 30 == 0 || (gru::g_patch_soon > 0 && gru::g_patch_soon-- % 4 == 0))) session.patch_tick();
         if (i > 450 && a.widescreen_patches && gru::g_screen_soon > 0 && gru::g_screen_soon-- % 4 == 0) session.event_screens_tick();
         if (i > 450) session.game_settings_follow();
+        if (i > 450 && i % 60 == 20) audio_follow(a.launcher_settings);
         if (i > 450 && i % 10 == 3) session.apply_audio_volumes(g_music_vol, g_sfx_vol);
         if (i > 450 && i % 10 == 5) { session.game_settings_tick(settings_rows()); restart_watch(session, a); }
         if (a.widescreen_patches && i > 450 && (i % 6 == 3 || session.slots_closed())) session.slots_tick();

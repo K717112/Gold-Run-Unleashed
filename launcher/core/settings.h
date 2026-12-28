@@ -46,4 +46,9 @@ bool save_graphics(const Layout& l, const Graphics& g, std::string& error);
 LauncherSettings load_launcher(const Layout& l);
 bool save_launcher(const Layout& l, const LauncherSettings& s, std::string& error);
 
+// Music and sound-effect volume in percent (settings/audio.json). The game's own Settings page changes the same file.
+struct AudioLevels { int music = 100, sfx = 100; };
+AudioLevels load_audio(const Layout& l);
+bool save_audio(const Layout& l, const AudioLevels& a, std::string& error);
+
 }  // namespace gru_launcher
