@@ -43,7 +43,7 @@ using namespace gru_launcher;
 namespace {
 enum Id { kTabHome = 90, kTabOptions, kTabPatches, kTabEvents, kTabAssets, kTabMods, kTabCreator,
           kInstall = 100, kPlay, kApi, kRatio, kMode, kScale, kRender, kAA, kVsync, kWide, kWidePatches, kFps, kDebug, kDiscord, kPurchases, kAds, kTheme, kAccent, kImportMod, kRemoveMod, kModUp, kModDown, kOpenFolder, kOpenLogs, kInvite, kOpenMods, kOpenDev,
-          kModsEmpty, kModsHint, kStatus, kDetail, kProgress, kModList, kName, kModId, kAuthor, kDescription, kCreate, kCreateResult, kUpdate, kUpdateText, kReloadAssets, kCarnival, kFireworks, kCheckUpdate, kVersion, kPopInstall, kPopLater, kPopIgnore, kPopNotes, kPopTitle, kPopInfo, kAutoUpdate, kChannel, kBackups, kMainEvent, kTrackEvent, kMeowathon, kRoad, kMainDays, kTrackDays, kMeowathonDays, kRoadDays, kMainEnds, kTrackEnds, kMeowathonEnds, kRoadEnds, kRewards, kRestartEvents, kSoccer, kOffer, kOutfits = kOffer + 4, kArena, kCity, kQuestItems, kSideMode, kSideEdit, kAssetList, kAddAssets, kRemoveAssets, kAssetNote, kAssetPicks, kSideWorld, kSideWorldEnd = kSideWorld + 20, kDebugMenu, kHeading = 1, kControls, kMusicVol, kSfxVol};
+          kModsEmpty, kModsHint, kStatus, kDetail, kProgress, kModList, kName, kModId, kAuthor, kDescription, kCreate, kCreateResult, kUpdate, kUpdateText, kReloadAssets, kCarnival, kFireworks, kCheckUpdate, kVersion, kPopInstall, kPopLater, kPopIgnore, kPopNotes, kPopTitle, kPopInfo, kAutoUpdate, kChannel, kBackups, kMainEvent, kTrackEvent, kMeowathon, kRoad, kMainDays, kTrackDays, kMeowathonDays, kRoadDays, kMainEnds, kTrackEnds, kMeowathonEnds, kRoadEnds, kRewards, kRestartEvents, kSoccer, kOffer, kOutfits = kOffer + 4, kArena, kCity, kQuestItems, kSideMode, kSideEdit, kAssetList, kAddAssets, kRemoveAssets, kAssetNote, kAssetPicks, kSideWorld, kSideWorldEnd = kSideWorld + 20, kDebugMenu, kHeading = 1, kControls, kMusicVol, kSfxVol, kMusicPct, kSfxPct};
 constexpr UINT WM_ASSETS_PROGRESS = WM_APP + 8, WM_ASSETS_DONE = WM_APP + 9;
 constexpr UINT WM_INSTALL_DONE = WM_APP + 1, WM_INSTALL_PROGRESS = WM_APP + 2, WM_UPDATE_FOUND = WM_APP + 3, WM_UPDATE_PROGRESS = WM_APP + 4, WM_UPDATE_READY = WM_APP + 5, WM_UPDATE_FAILED = WM_APP + 6, WM_UPDATE_CHECKED = WM_APP + 7;
 
@@ -104,6 +104,11 @@ HWND combo(int pg, int id, int x, int y, int w, std::initializer_list<const wcha
     for (auto* i : items) SendMessageW(c, CB_ADDSTRING, 0, LPARAM(i));
     SendMessageW(c, CB_SETCURSEL, sel, 0); return c;
 }
+void set_pct(int pct_id, int v) { SetWindowTextW(GetDlgItem(g_win, pct_id), (std::to_wstring(v) + L"%").c_str()); }
+HWND slider(int pg, int id, int pct_id, int x, int y, int w, int v) {
+    HWND t = make(pg, L"msctls_trackbar32", L"", TBS_HORZ | TBS_NOTICKS | TBS_TOOLTIPS | WS_TABSTOP, x - 6, y, w - 44, 28, id);
+    SendMessageW(t, TBM_SETRANGE, TRUE, MAKELPARAM(0, 100)); SendMessageW(t, TBM_SETPAGESIZE, 0, 10); SendMessageW(t, TBM_SETLINESIZE, 0, 1); SendMessageW(t, TBM_SETPOS, TRUE, v);
+    make(pg, L"STATIC", (std::to_wstring(v) + L"%").c_str(), SS_NOPREFIX | SS_RIGHT, x + w - 40, y + 4, 40, 18, pct_id); return t; }
 HWND edit(int pg, int id, int x, int y, int w, int h = 24) { return make(pg, L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL, x, y, w, h, id); }
 HWND combo_named(int pg, int id, int x, int y, int w, const std::vector<Named>& items, const std::string& chosen) {
     HWND c = combo(pg, id, x, y, w, {}, 0); int at = 0; for (size_t i = 0; i < items.size(); i++) { SendMessageW(c, CB_ADDSTRING, 0, LPARAM(widen(items[i].name).c_str())); if (chosen == items[i].id) at = int(i); }
@@ -130,7 +135,7 @@ void apply_theme() {
     g_bg_brush = CreateSolidBrush(g_p.bg); g_surface_brush = CreateSolidBrush(g_p.surface);
     SetClassLongPtrW(g_win, GCLP_HBRBACKGROUND, LONG_PTR(g_bg_brush));
     const wchar_t* combo_theme = g_p.dark ? L"DarkMode_CFD" : L"Explorer"; const wchar_t* list_theme = g_p.dark ? L"DarkMode_Explorer" : L"Explorer";
-    for (int id : {kMusicVol, kSfxVol, kApi, kRatio, kMode, kScale, kRender, kAA, kAds, kPurchases, kTheme, kAccent, kChannel, kMainEvent, kTrackEvent, kMeowathon, kRoad, kMainDays, kTrackDays, kMeowathonDays, kRoadDays, kArena, kCity, kQuestItems, kSoccer, kFireworks, kCarnival, kSideMode}) if (HWND c = GetDlgItem(g_win, id)) SetWindowTheme(c, combo_theme, nullptr);
+    for (int id : {kApi, kRatio, kMode, kScale, kRender, kAA, kAds, kPurchases, kTheme, kAccent, kChannel, kMainEvent, kTrackEvent, kMeowathon, kRoad, kMainDays, kTrackDays, kMeowathonDays, kRoadDays, kArena, kCity, kQuestItems, kSoccer, kFireworks, kCarnival, kSideMode}) if (HWND c = GetDlgItem(g_win, id)) SetWindowTheme(c, combo_theme, nullptr);
     for (int id : {kName, kModId, kAuthor, kDescription}) if (HWND c = GetDlgItem(g_win, id)) SetWindowTheme(c, combo_theme, nullptr);
     for (int id : {kAssetList, kAssetPicks}) if (HWND c = GetDlgItem(g_win, id)) SetWindowTheme(c, list_theme, nullptr);
     dark_menus(g_p.dark);
@@ -521,8 +526,8 @@ void read_controls() {   // only controls that are on screen are read; everythin
     if (has(kVsync)) g_gfx.vsync = checked(kVsync);
     if (has(kWide)) g_gfx.widescreen = checked(kWide); sync_widescreen();
     if (has(kWidePatches)) g_gfx.widescreen_patches = checked(kWidePatches);
-    if (has(kMusicVol)) g_audio.music = std::clamp(100 - 10 * sel(kMusicVol), 0, 100);
-    if (has(kSfxVol)) g_audio.sfx = std::clamp(100 - 10 * sel(kSfxVol), 0, 100);
+    if (has(kMusicVol)) g_audio.music = std::clamp(int(SendMessageW(GetDlgItem(g_win, kMusicVol), TBM_GETPOS, 0, 0)), 0, 100);
+    if (has(kSfxVol)) g_audio.sfx = std::clamp(int(SendMessageW(GetDlgItem(g_win, kSfxVol), TBM_GETPOS, 0, 0)), 0, 100);
     if (has(kFps)) { static const int caps[] = {30, 60, 90, 120}; g_gfx.frame_limit = caps[std::clamp(sel(kFps), 0, 3)]; }
     read_events();
     if (has(kDiscord)) g_set.discord_presence = checked(kDiscord);
@@ -755,6 +760,7 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         if (HWND c = GetDlgItem(g_win, kWidePatches)) { SetWindowLongPtrW(c, GWLP_USERDATA, now.widescreen_patches ? 1 : 0); InvalidateRect(c, nullptr, FALSE); } } }
         if (g_stop_asked && game_running() && GetTickCount64() - g_stop_asked > 4000) { TerminateProcess(g_game, 0); g_stop_asked = 0; } { static bool was_running = false; const bool now_running = game_running(); if (was_running && !now_running) { std::error_code none; const std::filesystem::path flag = g_layout.settings() / "restart.flag"; if (std::filesystem::exists(flag, none)) { std::filesystem::remove(flag, none); play(); } } was_running = now_running; }   // the game closed after "Restart": start it again
         update_play(); POINT p; GetCursorPos(&p); HWND w = WindowFromPoint(p); if (w != g_hover) { HWND old = g_hover; g_hover = w; if (old) InvalidateRect(old, nullptr, FALSE); if (w) InvalidateRect(w, nullptr, FALSE); } return 0; }
+        case WM_HSCROLL: { const int id = GetDlgCtrlID(HWND(lp)); if (id == kMusicVol || id == kSfxVol) { set_pct(id == kMusicVol ? kMusicPct : kSfxPct, int(SendMessageW(HWND(lp), TBM_GETPOS, 0, 0))); read_controls(); if (LOWORD(wp) == TB_ENDTRACK) save_all(); } return 0; }
         case WM_COMMAND: {
             int id = LOWORD(wp), code = HIWORD(wp);
             if (id >= kTabHome && id <= kTabCreator && code == BN_CLICKED) { show_tab(id - kTabHome); for (int t = kTabHome; t <= kTabCreator; t++) InvalidateRect(GetDlgItem(h, t), nullptr, FALSE); }
@@ -824,7 +830,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     if (std::filesystem::exists(g_layout.program / "GoldRunUnleashed.install")) {   // set up by the installer: the program lives in its own folder and the player's data in local app data
         const wchar_t* la = _wgetenv(L"LOCALAPPDATA"); if (la && *la) { g_layout.root = std::filesystem::path(la) / "Gold Run Unleashed"; g_layout.installed = true; } }
     std::string err; if (!g_layout.create(err)) { MessageBoxW(nullptr, widen("This folder is not writable. Move Gold Run: Unleashed somewhere you can write to.\n\n" + err).c_str(), L"Gold Run: Unleashed", MB_ICONERROR); return 1; }
-    INITCOMMONCONTROLSEX icc{sizeof icc, ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES}; InitCommonControlsEx(&icc);
+    INITCOMMONCONTROLSEX icc{sizeof icc, ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES | ICC_BAR_CLASSES}; InitCommonControlsEx(&icc);
     g_font = font(10, FW_NORMAL); g_bold = font(10, FW_SEMIBOLD); g_big = font(13, FW_SEMIBOLD); g_small = font(8, FW_SEMIBOLD);
     g_gfx = load_graphics(g_layout); g_audio = load_audio(g_layout); g_set = load_launcher(g_layout); g_events = load_events(g_layout); load_banner(); g_p = make_palette(g_set.theme, g_set.accent);
     g_bg_brush = CreateSolidBrush(g_p.bg); g_surface_brush = CreateSolidBrush(g_p.surface);
@@ -864,9 +870,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     { static const int caps[] = {30, 60, 90, 120}; int fi = 1, best = 1 << 30;   // the closest listed limit to what is saved (0 = no limit)
       for (int i = 0; i < 4; i++) { int d = std::abs(caps[i] - (g_gfx.frame_limit == 0 ? 120 : g_gfx.frame_limit)); if (d < best) { best = d; fi = i; } }
       label(1, L"FPS cap", lx, gy, 104); combo(1, kFps, lx + cb, gy, cwid, {L"30 FPS", L"60 FPS (default)", L"90 FPS", L"120 FPS"}, fi); }
-    heading(1, L"AUDIO", lx, y + 280, 270); std::initializer_list<const wchar_t*> pct = {L"100%", L"90%", L"80%", L"70%", L"60%", L"50%", L"40%", L"30%", L"20%", L"10%", L"0% (silent)"};
-    label(1, L"Music", lx, y + 306, 104); combo(1, kMusicVol, lx + cb, y + 306, cwid, pct, std::clamp((100 - g_audio.music) / 10, 0, 10));
-    label(1, L"Sound effects", lx, y + 340, 104); combo(1, kSfxVol, lx + cb, y + 340, cwid, pct, std::clamp((100 - g_audio.sfx) / 10, 0, 10));
+    heading(1, L"AUDIO", lx, y + 280, 270);
+    label(1, L"Music", lx, y + 306, 104); slider(1, kMusicVol, kMusicPct, lx + cb, y + 306, cwid, g_audio.music);
+    label(1, L"Sound effects", lx, y + 340, 104); slider(1, kSfxVol, kSfxPct, lx + cb, y + 340, cwid, g_audio.sfx);
     heading(1, L"CONTROLS", lx, y + 384, 270); button(1, L"Change keys and buttons...", lx, y + 410, 220, 30, kControls);
     int oy = y;
     if (kShowUnfinished) check(1, L"Vertical sync", lx, y + 270, 270, kVsync, g_gfx.vsync);
