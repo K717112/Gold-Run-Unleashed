@@ -13,7 +13,9 @@
 #include "gru/prof.h"
 #include "gru/il2cpp_bridge.h"
 #include <atomic>
+#include <filesystem>
 #include <fstream>
+#include <nlohmann/json.hpp>
 #include <iterator>
 #include <chrono>
 #include <mutex>
@@ -42,9 +44,16 @@ std::atomic<bool> g_quit{false}, g_asking{false};   // g_asking: the error box i
 struct Args {
     std::string controls;   // settings/controls.json: the keys and buttons the player chose
     int fps = 60;   // frame-rate limit, 0 = none
+    std::string launcher_settings;   // launcher.json: where the in-game settings page keeps what it shares with the launcher
     gru::SessionOptions opt; std::string backend = "d3d11"; int headless_frames = 0, shot_every = 0, tap_at = -1; float tap_x = 0, tap_y = 0; std::string shot, log, cache; bool audio = true, debug = false; std::string aa = "off", script, ui_tree, ui_activate, il2cpp_find, il2cpp_eval, icon, loading; float render_scale = 1.0f; std::string window_mode = "windowed"; bool debug_menu = false; bool discord = false; std::string discord_id; bool free_window = false, widescreen = false, widescreen_patches = false;
 };
 
+// The in-game Settings page shares "Discord presence" with the launcher through launcher.json: read at start, written (only that key) when it is changed in the game.
+static bool shared_discord_setting(const std::string& file, bool fallback) {
+    if (file.empty()) return fallback; try { std::ifstream in(std::filesystem::u8path(file)); if (!in) return fallback; nlohmann::json j = nlohmann::json::parse(in, nullptr, false); if (j.is_object() && j.contains("discord_presence") && j["discord_presence"].is_boolean()) return j["discord_presence"].get<bool>(); } catch (...) {} return fallback; }
+static void save_shared_discord_setting(const std::string& file, bool on) {
+    if (file.empty()) return; try { nlohmann::json j = nlohmann::json::object(); { std::ifstream in(std::filesystem::u8path(file)); if (in) { nlohmann::json r = nlohmann::json::parse(in, nullptr, false); if (r.is_object()) j = r; } }
+        j["discord_presence"] = on; std::ofstream out(std::filesystem::u8path(file), std::ios::trunc); out << j.dump(2); } catch (...) {} }
 bool g_discord_on = true;   // the "DISCORD PRESENCE" row on the game's Settings page
 gru_controls::Controls g_controls = gru_controls::defaults();   // the keys and buttons the player chose (settings/controls.json); the defaults when there is no file
 
@@ -57,6 +66,7 @@ bool parse(int argc, char** argv, Args& a) {
     for (int i = 1; i < argc; i++) {
         std::string k = argv[i]; auto val = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
         if (k == "--controls") a.controls = val(); else if (k == "--libs") a.opt.lib_dir = val(); else if (k == "--data") a.opt.data_dir = val(); else if (k == "--user") a.opt.user_dir = val();
+        else if (k == "--launcher-settings") a.launcher_settings = val();
         else if (k == "--width") a.opt.width = std::atoi(val().c_str()); else if (k == "--height") a.opt.height = std::atoi(val().c_str()); else if (k == "--apk") a.opt.apk_path = val(); else if (k == "--assets") a.opt.assets_path = val(); else if (k == "--backend") a.backend = val(); else if (k == "--headless") a.headless_frames = std::atoi(val().c_str()); else if (k == "--shot") { a.shot = val(); a.shot_every = std::atoi(val().c_str()); } else if (k == "--tap") std::sscanf(val().c_str(), "%d:%f:%f", &a.tap_at, &a.tap_x, &a.tap_y); else if (k == "--debug") a.debug = true; else if (k == "--debug-menu") a.debug_menu = true; else if (k == "--discord") a.discord = true; else if (k == "--discord-id") a.discord_id = val(); else if (k == "--icon") a.icon = val(); else if (k == "--loading") a.loading = val(); else if (k == "--no-city-snow") a.opt.city_snow = false; else if (k == "--cache") a.opt.cache_dir = val(); else if (k == "--render-scale") a.render_scale = float(std::atof(val().c_str())); else if (k == "--aa") a.aa = val(); else if (k == "--script") a.script = val(); else if (k == "--ui-activate") a.ui_activate = val(); else if (k == "--ui-tree") a.ui_tree = val(); else if (k == "--il2cpp-find") a.il2cpp_find = val(); else if (k == "--il2cpp-eval") a.il2cpp_eval = val(); else if (k == "--log") a.log = val(); else if (k == "--no-audio") a.audio = false;
         else if (k == "--fps") { int f = std::atoi(val().c_str()); a.fps = (f <= 0 || f > 120) ? 120 : f; } else if (k == "--window-mode") a.window_mode = val(); else if (k == "--free") a.free_window = true; else if (k == "--widescreen") a.widescreen = true; else if (k == "--widescreen-patches") a.widescreen_patches = true; else if (k == "--ads") gru::g_offers.ads = offer(val()); else if (k == "--purchases") gru::g_offers.purchases = offer(val()); else if (k == "--event-plan") a.opt.event_plan = read_text(val());
         else { std::fprintf(stderr, "unknown option %s\n", k.c_str()); return false; }
@@ -442,7 +452,7 @@ int main(int argc, char** argv) {
             if (yes) ShellExecuteW(nullptr, L"open", address.c_str(), nullptr, nullptr, SW_SHOWNORMAL); };
         gru::Session session; std::string err;
         if (!session.start(a.opt, err)) { std::fprintf(stderr, "could not start the game: %s\n", err.c_str()); g_failed = true; g_quit = true; return; }
-        std::unique_ptr<gru::Discord> discord; if (a.discord) discord = std::make_unique<gru::Discord>(a.discord_id);   // Show what I'm playing on Discord; ends (and takes the presence down) with the window
+        g_discord_on = shared_discord_setting(a.launcher_settings, true); std::unique_ptr<gru::Discord> discord; if (a.discord && g_discord_on) discord = std::make_unique<gru::Discord>(a.discord_id);   // Show what I'm playing on Discord; ends (and takes the presence down) with the window
         session.set_fatal_error_callback([](const std::string& message) {
 #ifdef _WIN32
             static std::string last; if (message == last || g_quit) return; last = message;   // the same error again is only logged
@@ -499,7 +509,7 @@ int main(int argc, char** argv) {
                 if (e.kind == 200) { g_ptr_x = e.x; g_ptr_y = e.y; g_ptr_dirty = true; if (e.x != mx || e.y != my) session.clear_highlight(); mx = e.x; my = e.y; if (!left && !running()) session.mouse(gru::kActionHoverMove, mx, my, 0); }   // a held-button drag is never sent, and the release lands where the press did: the game can never see a swipe
                 else if (e.kind == 201) { mx = e.x; my = e.y; left = true; g_down_x = int(mx); g_down_y = int(my); down_in_run = running() && !session.ui_button_at(mx / std::max(1.f, float(g_w)), my / std::max(1.f, float(g_h))); { static int n = 0; if (n++ < 200) std::fprintf(stderr, "[input] click at %.0f,%.0f%s\n", mx, my, down_in_run ? " (in a run, not on a button: only hits the robber)" : ""); } session.clear_highlight();
                     if (down_in_run) { session.nav_command(9); }   // in a run the game gets no mouse at all, so nothing can read it as a swipe or a steer; a click hits the robber, like R
-                    else if (const int row = session.game_settings_click(mx / std::max(1.f, float(g_w)), my / std::max(1.f, float(g_h))); row == 2) { g_discord_on = !g_discord_on; down_in_run = true; session.game_settings_tick({{"AUDIO", true, false, true}, {"GENERAL", true, false}, {"DISCORD PRESENCE", false, g_discord_on}}); }
+                    else if (const int row = session.game_settings_click(mx / std::max(1.f, float(g_w)), my / std::max(1.f, float(g_h))); row == 2) { g_discord_on = !g_discord_on; save_shared_discord_setting(a.launcher_settings, g_discord_on); if (!g_discord_on) discord.reset(); else if (a.discord && !discord) discord = std::make_unique<gru::Discord>(a.discord_id); down_in_run = true; session.game_settings_tick({{"AUDIO", true, false, true}, {"GENERAL", true, false}, {"DISCORD PRESENCE", false, g_discord_on}}); }
                     else if (session.exit_dialog_click(mx / std::max(1.f, float(g_w)), my / std::max(1.f, float(g_h)))) { down_in_run = true; }   // pressed as a controller would; the up event is swallowed too
                     else { session.mouse(gru::kActionHoverMove, mx, my, 0); session.mouse(gru::kActionDown, mx, my, 1); session.mouse(gru::kActionButtonPress, mx, my, 1, 1); } }
                 else if (e.kind == 202) { mx = e.x; my = e.y; left = false; if (!down_in_run) { session.mouse(gru::kActionButtonRelease, g_down_x, g_down_y, 0, 1); session.mouse(gru::kActionUp, g_down_x, g_down_y, 0); } }
@@ -567,7 +577,7 @@ int main(int argc, char** argv) {
     gru::overlay::set_render_scale(std::min(std::max(a.render_scale, 1.0f), 4.0f));
     gru::Session session; std::string err;
     if (!session.start(a.opt, err)) { std::fprintf(stderr, "could not start the game: %s\n", err.c_str()); return 1; }
-    std::unique_ptr<gru::Discord> discord; if (a.discord) discord = std::make_unique<gru::Discord>(a.discord_id);   // for tests with a stand-in Discord
+    g_discord_on = shared_discord_setting(a.launcher_settings, true); std::unique_ptr<gru::Discord> discord; if (a.discord && g_discord_on) discord = std::make_unique<gru::Discord>(a.discord_id);   // for tests with a stand-in Discord
     auto next = Clock::now();
     if (const char* wd = std::getenv("GRU_WATCHDOG")) { const int secs = std::max(1, std::atoi(wd)); std::thread([&session, secs] { for (;;) { std::this_thread::sleep_for(std::chrono::seconds(secs)); session.machine().request_dump(); } }).detach(); }   // development aid: every N seconds, say where each guest thread is
     int presents = 0;   // development aids: save frames as PPM files and tap the screen
@@ -629,7 +639,7 @@ int main(int argc, char** argv) {
             else if (st.what == "click") {
                 static bool continue_click = true; if (i == st.frame) continue_click = true;
                 if (i == st.frame) session.mouse(gru::kActionHoverMove, st.x, st.y, 0);
-                if (i == st.frame + 1 && session.game_settings_click(st.x / float(a.opt.width), st.y / float(a.opt.height)) == 2) { g_discord_on = !g_discord_on; std::fprintf(stderr, "[settings] discord presence %s\n", g_discord_on ? "on" : "off"); session.game_settings_tick({{"AUDIO", true, false, true}, {"GENERAL", true, false}, {"DISCORD PRESENCE", false, g_discord_on}}); continue_click = false; }
+                if (i == st.frame + 1 && session.game_settings_click(st.x / float(a.opt.width), st.y / float(a.opt.height)) == 2) { g_discord_on = !g_discord_on; save_shared_discord_setting(a.launcher_settings, g_discord_on); if (!g_discord_on) discord.reset(); else if (a.discord && !discord) discord = std::make_unique<gru::Discord>(a.discord_id); std::fprintf(stderr, "[settings] discord presence %s\n", g_discord_on ? "on" : "off"); session.game_settings_tick({{"AUDIO", true, false, true}, {"GENERAL", true, false}, {"DISCORD PRESENCE", false, g_discord_on}}); continue_click = false; }
                 else if (i == st.frame + 1) { session.mouse(gru::kActionDown, st.x, st.y, 1); session.mouse(gru::kActionButtonPress, st.x, st.y, 1, 1); }
                 if (i == st.frame + 5 && continue_click) { session.mouse(gru::kActionButtonRelease, st.x, st.y, 0, 1); session.mouse(gru::kActionUp, st.x, st.y, 0); }
             }
