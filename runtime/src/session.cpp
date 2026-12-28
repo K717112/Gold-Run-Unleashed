@@ -976,6 +976,22 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
             if (!rows[i].header) { static int shown = 0; float a4[4] = {0}, b4[4] = {0}; const char* w3 = ""; const uint64_t ob = find_child(wrap_t, "CheckmarkCell(Clone)/img_background"), nb = find_child(wt, "CheckmarkCell(Clone)/img_background");
                 if (ob && nb && project_rect(br, *machine_, ob, 0, a4, &w3) && project_rect(br, *machine_, nb, 0, b4, &w3) && shown < 6 && (std::fabs(a4[0] - b4[0]) > 0.01f || std::fabs(a4[2] - b4[2]) > 0.01f)) { shown++; std::fprintf(stderr, "[settings] our row is not where the game's is: ours %.3f %.3f %.3f %.3f, game's %.3f %.3f %.3f %.3f\n", b4[0], b4[1], b4[2], b4[3], a4[0], a4[1], a4[2], a4[3]); } } }
         set_title(wt, rows[i].title, rows[i].header);
+        if (rows[i].volume >= 0) {   // "-", the value and "+": three small copies of the title's text, at the right end of the row
+            const uint64_t inner = find_child(wt, "CheckmarkCell(Clone)"), title_t = find_child(wt, "CheckmarkCell(Clone)/txt_title"), title_go = title_t ? br.call_method(title_t, "get_gameObject") : 0;
+            static const struct { const char* name; float x, w; } parts[3] = {{"GRU_vol_minus", -380.f, 100.f}, {"GRU_vol_val", -170.f, 200.f}, {"GRU_vol_plus", -60.f, 100.f}};
+            const std::string texts[3] = {"-", std::to_string(rows[i].volume) + "%", "+"};
+            for (int q = 0; q < 3 && inner && title_go; q++) {
+                const std::string path = std::string("CheckmarkCell(Clone)/") + parts[q].name; uint64_t pt = find_child(wt, path.c_str());
+                if (!pt) { const uint64_t cp = br.invoke(inst, 0, {title_go}), cpt = cp ? br.call_method(cp, "get_transform") : 0; if (!cpt) break;
+                    mem.write<uint64_t>(idx + 8, 0); mem.write<uint8_t>(idx + 16, 0); br.call_method(cpt, "SetParent", {inner, idx + 16}); br.call_method(cp, "set_name", {make_string(parts[q].name)}); pt = cpt;
+                    float a[2] = {1.f, 0.f}; std::memcpy(mem.ptr(idx + 32, 8), a, 8); br.call_method(pt, "set_anchorMin", {idx + 32}); a[1] = 1.f; std::memcpy(mem.ptr(idx + 32, 8), a, 8); br.call_method(pt, "set_anchorMax", {idx + 32});
+                    float pv[2] = {1.f, 0.5f}; std::memcpy(mem.ptr(idx + 32, 8), pv, 8); br.call_method(pt, "set_pivot", {idx + 32});
+                    float sd[2] = {parts[q].w, 0.f}; std::memcpy(mem.ptr(idx + 32, 8), sd, 8); br.call_method(pt, "set_sizeDelta", {idx + 32});
+                    float ap[2] = {parts[q].x, 0.f}; std::memcpy(mem.ptr(idx + 32, 8), ap, 8); br.call_method(pt, "set_anchoredPosition", {idx + 32});
+                    const uint64_t tcls = br.klass("UnityEngine.UI", "Text"), tc = (cp && tcls) ? br.call_method(cp, "GetComponent", {br.type_object(tcls)}) : 0; if (tc) { mem.write<int32_t>(idx + 16, 4); br.call_method(tc, "set_alignment", {idx + 16});   // 4 = middle centre
+                        if (q != 1) { const uint64_t fq = br.unbox(br.call_method(tc, "get_fontSize")); mem.write<uint8_t>(idx + 16, 0); br.call_method(tc, "set_resizeTextForBestFit", {idx + 16}); if (fq) { mem.write<int32_t>(idx + 16, int(mem.read<int32_t>(fq) * 1.9f)); br.call_method(tc, "set_fontSize", {idx + 16}); } } } }   // the "-" and "+" are larger than the value
+                const uint64_t pgo = br.call_method(pt, "get_gameObject"), tcls = br.klass("UnityEngine.UI", "Text"), tc = (pgo && tcls) ? br.call_method(pgo, "GetComponent", {br.type_object(tcls)}) : 0;
+                if (tc) br.call_method(tc, "set_text", {make_string(texts[q])}); } }
         const uint64_t btn = find_child(wt, "CheckmarkCell(Clone)/btn_cellButton"), tick = find_child(wt, "CheckmarkCell(Clone)/btn_cellButton/img_checkmark");
         if (rows[i].header) { set_active(btn, false); set_active(find_child(wt, "CheckmarkCell(Clone)/img_background"), false); } else if (!rows[i].has_tick) set_active(btn, false); else set_active(tick, rows[i].checked);
         { const uint64_t wgo = br.call_method(wt, "get_gameObject"); const uint64_t act = wgo ? br.call_method(wgo, "get_activeSelf") : 0, q = act ? br.unbox(act) : 0; const bool now = q ? mem.read<uint8_t>(q) != 0 : true; if (now == rows[i].hidden) { mem.write<uint8_t>(idx + 16, rows[i].hidden ? 0 : 1); br.call_method(wgo, "SetActive", {idx + 16}); settings_dirty_ = true; } }
@@ -1013,6 +1029,10 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
     }
     settings_scroll_to_focus();
     game_settings_follow(false);
+    settings_vol_rects_.assign(rows.size(), std::array<float, 8>{0, 0, 0, 0, 0, 0, 0, 0});
+    for (size_t i = 0; i < rows.size(); i++) if (rows[i].volume >= 0 && !rows[i].hidden) for (int q = 0; q < 2; q++) {
+        const uint64_t pt = find_child(mine[i], q == 0 ? "CheckmarkCell(Clone)/GRU_vol_minus" : "CheckmarkCell(Clone)/GRU_vol_plus"); float r[4]; const char* why = "";
+        if (pt && project_rect(br, *machine_, pt, 0, r, &why)) for (int k = 0; k < 4; k++) settings_vol_rects_[i][q * 4 + k] = r[k]; }
     for (uint64_t bg : bgs) { float r[4]; const char* why = ""; if (bg && project_rect(br, *machine_, bg, 0, r, &why)) settings_rects_.push_back({r[0], r[1], r[2], r[3]}); else settings_rects_.push_back({0, 0, 0, 0}); }
 }
 // Every frame while the page is open: our row's inner scale follows the game's row, so the pop-in animation looks the same on ours instead of jumping every tenth frame.
@@ -1050,7 +1070,9 @@ void Session::settings_scroll_to_focus() {
     uint64_t graph = br.call_static("Outfit7.Input", "ControllerNavigationGraph", "get_ActiveModal"); if (!graph) graph = br.call_static("Outfit7.Input", "ControllerNavigationGraph", "get_ActiveState");
     const uint64_t cur = graph ? br.field_object(graph, "CurrentNode") : 0; if (!cur) return;
     size_t at = settings_chain_.size(); for (size_t i = 0; i < settings_chain_.size(); i++) if (settings_chain_[i] == cur) at = i;
-    if (at == settings_chain_.size()) return;
+    if (at == settings_chain_.size()) { scroll_focus_seen_ = 0; return; }
+    if (cur == scroll_focus_seen_) return;   // only when the focus moved: otherwise this would pull the list back while the mouse wheel scrolls it
+    scroll_focus_seen_ = cur;
     const bool top = at == 0;   // the first row sits under the AUDIO header, which cannot be focused: show the list from its very top
     const uint64_t node_rect = mem.read<uint64_t>(cur + 0x60); if (!node_rect && !top) return;
     uint64_t obj = br.klass("UnityEngine", "Object"), k = br.klass("UnityEngine.UI", "ScrollRect"); uint64_t find = obj ? br.method(obj, "FindObjectsOfType", 2) : 0; if (!find || !k) return;
@@ -1072,7 +1094,11 @@ void Session::settings_scroll_to_focus() {
         float v = mem.read<float>(q) - shift / range; v = std::min(1.f, std::max(0.f, v));
         mem.write<float>(patch_buf_, v); br.call_method(c, "set_verticalNormalizedPosition", {patch_buf_}); return; }
 }
-float Session::settings_row_center_x(int row) const { return row >= 0 && row < int(settings_rects_.size()) ? (settings_rects_[row][0] + settings_rects_[row][2]) * 0.5f : 0.5f; }
+int Session::settings_volume_zone(int row, float nx, float ny) const {
+    if (row < 0 || row >= int(settings_vol_rects_.size())) return 0; const auto& v = settings_vol_rects_[row]; const float pad = 0.012f;
+    auto in = [&](int o) { return v[o + 2] > v[o] && nx >= v[o] - pad && nx <= v[o + 2] + pad && ny >= v[o + 1] - 0.02f && ny <= v[o + 3] + 0.02f; };
+    return in(0) ? -1 : in(4) ? 1 : 0;
+}
 void Session::apply_audio_volumes(int music, int sfx) {
     const int want[2] = {music, sfx};
     if (want[0] == 100 && want[1] == 100 && (audio_last_[0] == -1 || audio_last_[0] == 100) && (audio_last_[1] == -1 || audio_last_[1] == 100)) return;   // never changed: leave the game alone
