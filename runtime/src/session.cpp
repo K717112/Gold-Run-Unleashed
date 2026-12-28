@@ -983,6 +983,33 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
     }
     if (const uint64_t lr = br.klass("UnityEngine.UI", "LayoutRebuilder")) { const uint64_t f = br.method(lr, "ForceRebuildLayoutImmediate", 1); if (f && settings_dirty_) br.invoke(f, 0, {content}); }
     settings_dirty_ = false; settings_made_ = true;
+    // keyboard and pad: the game's own rows are linked to ours so Up and Down walk through all of them (the game builds its links when it makes its rows, ours are added here)
+    settings_nodes_.assign(rows.size(), 0);
+    {
+        const uint64_t ncls = br.klass("Outfit7.Input", "ControllerNavigationNode"), ccls = br.klass("Outfit7.TalkingTomGoldRun.UI", "CheckmarkCellController");
+        std::vector<std::pair<int, uint64_t>> game_nodes;   // (place in the list, node) of the game's own rows
+        if (ncls && ccls) for (int nth = 0; nth < 24; nth++) {
+            const uint64_t c = find_active(br, *machine_, "Outfit7.TalkingTomGoldRun.UI", "CheckmarkCellController", nth); if (!c) break;
+            const uint64_t ct = br.call_method(c, "get_transform"), wt2 = ct ? br.call_method(ct, "get_parent") : 0, wgo = wt2 ? br.call_method(wt2, "get_gameObject") : 0, nm = wgo ? br.call_method(wgo, "get_name") : 0;
+            if (nm && mem.read<uint16_t>(nm + 0x14) == 'G') continue;
+            const uint64_t node = br.field_object(c, "_navigationNode"), sb = wt2 ? br.call_method(wt2, "GetSiblingIndex") : 0, sq = sb ? br.unbox(sb) : 0;
+            if (node && sq) game_nodes.push_back({mem.read<int32_t>(sq), node}); }
+        std::sort(game_nodes.begin(), game_nodes.end());
+        std::vector<uint64_t> chain; for (auto& g : game_nodes) chain.push_back(g.second);
+        if (ncls) for (size_t i = 0; i < rows.size(); i++) {
+            if (rows[i].header || rows[i].hidden || rows[i].spacer || !mine[i]) continue;
+            const uint64_t cell_t = find_child(mine[i], "CheckmarkCell(Clone)"), cgo = cell_t ? br.call_method(cell_t, "get_gameObject") : 0;
+            const uint64_t node = cgo ? br.call_method(cgo, "GetComponent", {br.type_object(ncls)}) : 0; if (!node) continue;
+            { const uint64_t bg = find_child(mine[i], "CheckmarkCell(Clone)/img_background"); if (bg) { mem.write<uint64_t>(node + 0x60, bg); mem.write<uint8_t>(node + 0x68, 1); } }   // where the focus frame goes
+            if (!game_nodes.empty()) { const uint64_t target = mem.read<uint64_t>(game_nodes[0].second + 0x20); if (target) mem.write<uint64_t>(node + 0x20, target); }   // the game takes a node without a live action target as unavailable: ours borrows the first game row's (the submit is taken by us before it reaches it)
+            settings_nodes_[i] = node; chain.push_back(node); }
+        settings_chain_ = chain;
+        for (size_t k = 0; k < chain.size(); k++) {
+            auto relink = [&](size_t offset, uint64_t neighbour) { const uint64_t list = mem.read<uint64_t>(chain[k] + offset); if (!list) return; br.call_method(list, "Clear"); if (neighbour) br.call_method(list, "Add", {neighbour}); };
+            if (k > 0) relink(0x28, chain[k - 1]);   // Up
+            relink(0x30, k + 1 < chain.size() ? chain[k + 1] : 0);   // Down
+            if (settings_nodes_.size() && k >= game_nodes.size()) { relink(0x38, 0); relink(0x40, 0); } }   // our rows have nothing to the left or right
+    }
     game_settings_follow(false);
     for (uint64_t bg : bgs) { float r[4]; const char* why = ""; if (bg && project_rect(br, *machine_, bg, 0, r, &why)) settings_rects_.push_back({r[0], r[1], r[2], r[3]}); else settings_rects_.push_back({0, 0, 0, 0}); }
 }
@@ -1005,6 +1032,15 @@ void Session::game_settings_follow(bool advance) {
         if (advance && ++settings_pop_step_ > 8) settings_pop_row_ = -1; }
 }
 void Session::game_settings_pop(int row) { settings_pop_row_ = row; settings_pop_step_ = 0; }
+// The row of ours that has the controller / keyboard focus, or -1.
+int Session::settings_focused_row() {
+    if (settings_nodes_.empty()) return -1;
+    Il2cppBridge br(*machine_);
+    uint64_t graph = br.call_static("Outfit7.Input", "ControllerNavigationGraph", "get_ActiveModal"); if (!graph) graph = br.call_static("Outfit7.Input", "ControllerNavigationGraph", "get_ActiveState");
+    const uint64_t cur = graph ? br.field_object(graph, "CurrentNode") : 0; if (!cur) return -1;
+    for (size_t i = 0; i < settings_nodes_.size(); i++) if (settings_nodes_[i] == cur) return int(i);
+    return -1;
+}
 int Session::game_settings_click(float nx, float ny) const {
     for (size_t i = 0; i < settings_rects_.size(); i++) { const auto& r = settings_rects_[i]; if (r[2] > r[0] && nx >= r[0] && nx <= r[2] && ny >= r[1] && ny <= r[3]) return int(i); }
     return -1;
