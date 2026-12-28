@@ -963,7 +963,7 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
                     for (const char* n : v2b) { const uint64_t g = br.call_method(a, (std::string("get_") + n).c_str()), q = g ? br.unbox(g) : 0, h = br.call_method(b, (std::string("get_") + n).c_str()), r = h ? br.unbox(h) : 0; if (q && r && std::memcmp(mem.ptr(q, 8), mem.ptr(r, 8), 8) != 0) { std::memcpy(mem.ptr(idx + 32, 8), mem.ptr(q, 8), 8); br.call_method(b, (std::string("set_") + n).c_str(), {idx + 32}); settings_dirty_ = true; } }
                     { const uint64_t g = br.call_method(a, "get_localScale"), q = g ? br.unbox(g) : 0, h = br.call_method(b, "get_localScale"), r = h ? br.unbox(h) : 0; if (q && r && std::memcmp(mem.ptr(q, 12), mem.ptr(r, 12), 12) != 0) { std::memcpy(mem.ptr(idx + 32, 12), mem.ptr(q, 12), 12); br.call_method(b, "set_localScale", {idx + 32}); settings_dirty_ = true; } }
                     const int na = count(a), nb = count(b); for (int k = 0; k < na && k < nb && depth < 6; k++) { mem.write<int32_t>(idx, k); const uint64_t ca = br.call_method(a, "GetChild", {idx}); mem.write<int32_t>(idx, k); const uint64_t cb = br.call_method(b, "GetChild", {idx}); mirror(ca, cb, depth + 1); } };
-                mirror(find_child(wrap_t, "CheckmarkCell(Clone)"), find_child(wt, "CheckmarkCell(Clone)"), 0); follow_orig_ = find_child(wrap_t, "CheckmarkCell(Clone)"); if (i == 0) follow_ours_.clear(); follow_ours_.push_back(find_child(wt, "CheckmarkCell(Clone)")); }
+                if (settings_pop_row_ < 0) mirror(find_child(wrap_t, "CheckmarkCell(Clone)"), find_child(wt, "CheckmarkCell(Clone)"), 0); follow_orig_ = find_child(wrap_t, "CheckmarkCell(Clone)"); if (i == 0) follow_ours_.clear(); follow_ours_.push_back(find_child(wt, "CheckmarkCell(Clone)")); }
             // the title text: the game styles its own rows' text when it builds them (size, margins), so ours takes the first row's
             const uint64_t ot = find_child(wrap_t, "CheckmarkCell(Clone)/txt_title"), nt = find_child(wt, "CheckmarkCell(Clone)/txt_title");
             const uint64_t ogo = ot ? br.call_method(ot, "get_gameObject") : 0, ngo = nt ? br.call_method(nt, "get_gameObject") : 0;
@@ -991,14 +991,14 @@ void Session::game_settings_follow(bool advance) {
     Il2cppBridge br(*machine_); auto& mem = machine_->mem();
     const uint64_t g = br.call_method(follow_orig_, "get_localScale"), q = g ? br.unbox(g) : 0; if (!q || !patch_buf_) return;
     std::memcpy(mem.ptr(patch_buf_ + 32, 12), mem.ptr(q, 12), 12); for (uint64_t o : follow_ours_) if (o) br.call_method(o, "set_localScale", {patch_buf_ + 32});
-    // the game's row gives a small pulse when it is pressed: the same on our row that was just clicked (the panel behind the text)
+    // the press animation of the game's row: its button drives an animator with Pressed and Normal triggers. The game never sees the press on our row (we take the click), so we send the triggers.
     if (settings_pop_row_ >= 0 && size_t(settings_pop_row_) < follow_ours_.size() && follow_ours_[size_t(settings_pop_row_)]) {
-        static const float kPulse[] = {0.965f, 0.99f, 1.02f, 1.04f, 1.033f, 1.02f, 1.01f, 1.005f, 1.002f, 1.0f};
-        static uint64_t pb = machine_->alloc_cstr("img_background");
-        const int step = std::min(settings_pop_step_, 9); const float v = kPulse[step];
-        const uint64_t t = br.call_method(follow_ours_[size_t(settings_pop_row_)], "Find", {br.call_raw("il2cpp_string_new", {pb})});
-        if (t) { const float sc[3] = {v, v, 1.f}; std::memcpy(mem.ptr(patch_buf_ + 48, 12), sc, 12); br.call_method(t, "set_localScale", {patch_buf_ + 48}); }
-        if (advance && ++settings_pop_step_ > 9) settings_pop_row_ = -1; }
+        const uint64_t go = br.call_method(follow_ours_[size_t(settings_pop_row_)], "get_gameObject"), acls = br.klass("UnityEngine", "Animator");
+        const uint64_t an = (go && acls) ? br.call_method(go, "GetComponent", {br.type_object(acls)}) : 0;
+        static uint64_t names[4] = {machine_->alloc_cstr("Normal"), machine_->alloc_cstr("Highlighted"), machine_->alloc_cstr("Pressed"), machine_->alloc_cstr("Disabled")};
+        auto str = [&](int k) { return br.call_raw("il2cpp_string_new", {names[k]}); };
+        if (an && (settings_pop_step_ == 0 || settings_pop_step_ == 5)) { for (int k = 0; k < 4; k++) br.call_method(an, "ResetTrigger", {str(k)}); br.call_method(an, "SetTrigger", {str(settings_pop_step_ == 0 ? 2 : 0)}); }
+        if (advance && ++settings_pop_step_ > 8) settings_pop_row_ = -1; }
 }
 void Session::game_settings_pop(int row) { settings_pop_row_ = row; settings_pop_step_ = 0; }
 int Session::game_settings_click(float nx, float ny) const {
