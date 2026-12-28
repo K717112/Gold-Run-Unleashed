@@ -932,9 +932,24 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
                 if (ctl) { const uint64_t dd = br.method(obj, "Destroy", 1); if (dd) br.invoke(dd, 0, {ctl}); } }
             settings_dirty_ = true; mine[i] = ct; std::fprintf(stderr, "[settings] added row %zu: %s\n", i, rows[i].title.c_str()); }
         const uint64_t wt = mine[i];
-        if (rows[i].first) {   // the game builds its page again after a click and puts its own rows in front: this one stays on top
-            const uint64_t sb = br.call_method(wt, "GetSiblingIndex"), sq = sb ? br.unbox(sb) : 0;
-            if (sq && mem.read<int32_t>(sq) != 0) { br.call_method(wt, "SetAsFirstSibling"); settings_dirty_ = true; } }
+        if (rows[i].first) {
+            // The top header is not part of the list's order: the game puts its own rows first for a frame when it builds its page again after a click, which made the header
+            // jump below them. It ignores the list's layout, and the list leaves room for it at the top instead.
+            const uint64_t lcls = br.klass("UnityEngine.UI", "LayoutElement"), vcls = br.klass("UnityEngine.UI", "VerticalLayoutGroup");
+            const uint64_t wgo2 = br.call_method(wt, "get_gameObject"), cgo2 = br.call_method(content, "get_gameObject");
+            uint64_t le = (lcls && wgo2) ? br.call_method(wgo2, "GetComponent", {br.type_object(lcls)}) : 0;
+            if (!le && lcls && wgo2) le = br.call_method(wgo2, "AddComponent", {br.type_object(lcls)});
+            if (le) { mem.write<uint8_t>(idx + 16, 1); br.call_method(le, "set_ignoreLayout", {idx + 16}); }
+            const uint64_t vg = (vcls && cgo2) ? br.call_method(cgo2, "GetComponent", {br.type_object(vcls)}) : 0, pad = vg ? br.call_method(vg, "get_padding") : 0;
+            const uint64_t tq = pad ? br.unbox(br.call_method(pad, "get_top")) : 0, rq = br.unbox(br.call_method(wrap_t, "get_rect")), sq = vg ? br.unbox(br.call_method(vg, "get_spacing")) : 0, pq = br.unbox(br.call_method(wt, "get_pivot"));
+            if (tq && rq && pq && le) {
+                const float h = mem.read<float>(rq + 12), gap = sq ? mem.read<float>(sq) : 0.f, pivot_y = mem.read<float>(pq + 4); const int top = mem.read<int32_t>(tq);
+                if (float(top) != settings_pad_applied_ && h > 1.f) {   // a list we have not made room in yet (the page was opened again): keep what the game had at the top, add our header's height
+                    settings_pad_base_ = float(top); settings_pad_applied_ = settings_pad_base_ + h + gap;
+                    mem.write<int32_t>(idx + 16, int(settings_pad_applied_ + 0.5f)); settings_pad_applied_ = float(int(settings_pad_applied_ + 0.5f)); br.call_method(pad, "set_top", {idx + 16}); br.call_method(vg, "SetLayoutVertical"); settings_dirty_ = true; }
+                for (const char* nme : {"anchorMin", "anchorMax"}) { const uint64_t g = br.unbox(br.call_method(wt, (std::string("get_") + nme).c_str())); if (!g) continue; float w[2] = {mem.read<float>(g), 1.f}; std::memcpy(mem.ptr(idx + 32, 8), w, 8); br.call_method(wt, (std::string("set_") + nme).c_str(), {idx + 32}); }
+                float width = 0.f; { const uint64_t g = br.unbox(br.call_method(wt, "get_sizeDelta")); if (g) { width = mem.read<float>(g); float sd[2] = {width, h}; std::memcpy(mem.ptr(idx + 32, 8), sd, 8); br.call_method(wt, "set_sizeDelta", {idx + 32}); } }
+                float p[2] = {width * mem.read<float>(pq), -settings_pad_base_ - h * (1.f - pivot_y)}; std::memcpy(mem.ptr(idx + 32, 8), p, 8); br.call_method(wt, "set_anchoredPosition", {idx + 32}); } }
         {   // our row takes the first row's size and scale, every time: the game lays its page out again when it is scaled for a wide window
             static const char* v2[] = {"anchorMin", "anchorMax", "pivot", "sizeDelta"}; bool changed = false;
             for (const char* n : v2) { const uint64_t g = br.call_method(wrap_t, (std::string("get_") + n).c_str()), q = g ? br.unbox(g) : 0, h = br.call_method(wt, (std::string("get_") + n).c_str()), r = h ? br.unbox(h) : 0; if (!q || !r) continue; if (std::memcmp(mem.ptr(q, 8), mem.ptr(r, 8), 8) != 0) { std::memcpy(mem.ptr(idx + 32, 8), mem.ptr(q, 8), 8); br.call_method(wt, (std::string("set_") + n).c_str(), {idx + 32}); changed = true; } }
@@ -967,15 +982,25 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
     }
     if (const uint64_t lr = br.klass("UnityEngine.UI", "LayoutRebuilder")) { const uint64_t f = br.method(lr, "ForceRebuildLayoutImmediate", 1); if (f && settings_dirty_) br.invoke(f, 0, {content}); }
     settings_dirty_ = false; settings_made_ = true;
+    game_settings_follow(false);
     for (uint64_t bg : bgs) { float r[4]; const char* why = ""; if (bg && project_rect(br, *machine_, bg, 0, r, &why)) settings_rects_.push_back({r[0], r[1], r[2], r[3]}); else settings_rects_.push_back({0, 0, 0, 0}); }
 }
 // Every frame while the page is open: our row's inner scale follows the game's row, so the pop-in animation looks the same on ours instead of jumping every tenth frame.
-void Session::game_settings_follow() {
+void Session::game_settings_follow(bool advance) {
     if (!follow_orig_ || follow_ours_.empty() || !machine_) return;
     Il2cppBridge br(*machine_); auto& mem = machine_->mem();
     const uint64_t g = br.call_method(follow_orig_, "get_localScale"), q = g ? br.unbox(g) : 0; if (!q || !patch_buf_) return;
     std::memcpy(mem.ptr(patch_buf_ + 32, 12), mem.ptr(q, 12), 12); for (uint64_t o : follow_ours_) if (o) br.call_method(o, "set_localScale", {patch_buf_ + 32});
+    // the game's row gives a small pulse when it is pressed: the same on our row that was just clicked (the panel behind the text)
+    if (settings_pop_row_ >= 0 && size_t(settings_pop_row_) < follow_ours_.size() && follow_ours_[size_t(settings_pop_row_)]) {
+        static const float kPulse[] = {0.965f, 0.99f, 1.02f, 1.04f, 1.033f, 1.02f, 1.01f, 1.005f, 1.002f, 1.0f};
+        static uint64_t pb = machine_->alloc_cstr("img_background");
+        const int step = std::min(settings_pop_step_, 9); const float v = kPulse[step];
+        const uint64_t t = br.call_method(follow_ours_[size_t(settings_pop_row_)], "Find", {br.call_raw("il2cpp_string_new", {pb})});
+        if (t) { const float sc[3] = {v, v, 1.f}; std::memcpy(mem.ptr(patch_buf_ + 48, 12), sc, 12); br.call_method(t, "set_localScale", {patch_buf_ + 48}); }
+        if (advance && ++settings_pop_step_ > 9) settings_pop_row_ = -1; }
 }
+void Session::game_settings_pop(int row) { settings_pop_row_ = row; settings_pop_step_ = 0; }
 int Session::game_settings_click(float nx, float ny) const {
     for (size_t i = 0; i < settings_rects_.size(); i++) { const auto& r = settings_rects_[i]; if (r[2] > r[0] && nx >= r[0] && nx <= r[2] && ny >= r[1] && ny <= r[3]) return int(i); }
     return -1;

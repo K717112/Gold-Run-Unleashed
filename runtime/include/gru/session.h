@@ -42,7 +42,8 @@ public:
     void clear_highlight();   // the mouse took over: nothing is highlighted by the keyboard any more
     bool in_run();
     void game_settings_tick(const std::vector<GameSettingsRow>& rows);   // our rows on the game's Settings page
-    void game_settings_follow();
+    void game_settings_follow(bool advance = true);
+    void game_settings_pop(int row);
     int game_settings_click(float nx, float ny) const;                   // which of our rows is under this point (0..1), or -1
     bool dev_activate(const std::string& name);   // development aid
     bool dump_ui_tree(const std::string& full_class_name);   // development aid
@@ -112,7 +113,7 @@ private:
     std::unique_ptr<Jvm> jvm_;
     void outline_off();
     bool outline_update(uint64_t tr, uint64_t g);
-    std::vector<std::array<float, 4>> hover_rects_, settings_rects_; bool settings_made_ = false, settings_dirty_ = false; uint64_t follow_orig_ = 0; std::vector<uint64_t> follow_ours_;
+    std::vector<std::array<float, 4>> hover_rects_, settings_rects_; bool settings_made_ = false, settings_dirty_ = false; int settings_pop_row_ = -1, settings_pop_step_ = 0; float settings_pad_applied_ = -1.f, settings_pad_base_ = 0.f; uint64_t follow_orig_ = 0; std::vector<uint64_t> follow_ours_;
     int esc_recent_ = 0;   // frames since Esc was pressed outside a run (the exit dialog may be open)
     int quit_in_ = 0;   // frames until the window is closed after the exit dialog's Yes
     int hl_node_ = 0;   // instance id of the focused node, so the same item is never re-applied
