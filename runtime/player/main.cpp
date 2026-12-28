@@ -60,6 +60,7 @@ bool g_discord_on = true;
 struct GfxChoice { double render = 2.0; std::string aa = "off"; int fps = 60; bool wide = false; };
 static GfxChoice g_gfx_now, g_gfx_start;
 gru_controls::Controls g_controls = gru_controls::defaults();   // the keys and buttons the player chose (settings/controls.json); the defaults when there is no file
+static bool g_settings_refresh = false;   // something changed: redraw our rows now, not at the next regular tick
 static int g_ctl_capture = -1, g_ctl_cell = 0, g_ctl_focus_row = -1; static unsigned long long g_ctl_capture_t = 0; static std::string g_ctl_file;   // the action waiting for its next key or button, and which of its four cells; the cell the pad cursor is on; the row that has focus; when waiting began; where controls.json is kept
 static std::string ctl_upper(std::string s) { for (auto& c : s) c = char(std::toupper((unsigned char)c)); return s; }
 static unsigned long long ctl_now() { return (unsigned long long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
@@ -119,7 +120,7 @@ static void save_gfx_key(const std::string& file, const char* key, const nlohman
 static std::string render_text(double r) { char b[16]; std::snprintf(b, sizeof b, r == int(r) ? "%.0fX" : "%.1fX", r); return b; }
 static std::string upper(std::string s) { for (auto& c : s) c = char(std::toupper((unsigned char)c)); return s; }
 static std::vector<gru::GameSettingsRow> settings_rows() {
-    std::vector<gru::GameSettingsRow> r; r.push_back({restart_pending() ? "AUDIO     -     RESTART THE GAME TO APPLY YOUR CHANGES" : "AUDIO", true, false, true});   // the very top bar carries the restart notice, so it is seen without scrolling
+    std::vector<gru::GameSettingsRow> r; r.push_back({"AUDIO", true, false, true});   // the very top bar carries the restart notice, so it is seen without scrolling
     { gru::GameSettingsRow x{"MUSIC VOLUME"}; x.has_tick = false; x.volume = g_music_vol; r.push_back(x); }
     { gru::GameSettingsRow x{"SOUND EFFECTS VOLUME"}; x.has_tick = false; x.volume = g_sfx_vol; r.push_back(x); }
     r.push_back({"GRAPHICS", true, false});
@@ -137,7 +138,7 @@ static std::vector<gru::GameSettingsRow> settings_rows() {
     { gru::GameSettingsRow x{"RESET CONTROLS TO DEFAULT"}; x.has_tick = false; r.push_back(x); }
     { gru::GameSettingsRow x{"", true, false}; x.spacer = true; r.push_back(x); }
     return r; }
-static void tick_settings(gru::Session& s) { const int f = s.settings_focused_row(); g_ctl_focus_row = (f >= kCtlFirst && f < kCtlReset) ? f - kCtlFirst : -1; s.game_settings_tick(settings_rows()); }   // redraw our rows; the Controls row that has focus shows its cursor
+static void tick_settings(gru::Session& s) { g_settings_refresh = false; s.set_settings_banner(restart_pending() ? "RESTART THE GAME TO APPLY YOUR CHANGES" : ""); const int f = s.settings_focused_row(); g_ctl_focus_row = (f >= kCtlFirst && f < kCtlReset) ? f - kCtlFirst : -1; s.game_settings_tick(settings_rows()); }   // redraw our rows; the Controls row that has focus shows its cursor
 // When the player closes Settings and a graphics choice is waiting for a restart, the game asks (once for each set of waiting values) whether to restart now.
 static void restart_watch(gru::Session& session, const Args& a) {
     static bool was_open = false; static std::string asked;
@@ -150,7 +151,9 @@ static void restart_watch(gru::Session& session, const Args& a) {
 }
 // A click on one of our rows: true when it was ours.
 static void tick_settings(gru::Session& s);
-static bool settings_row_clicked(int row, const Args& a, std::unique_ptr<gru::Discord>& discord, int dir = 0) {   // dir: -1 / +1 for the volume rows (left or right half of the row, left / right key), 0 = confirm
+static bool settings_row_clicked_impl(int row, const Args& a, std::unique_ptr<gru::Discord>& discord, int dir);
+static bool settings_row_clicked(int row, const Args& a, std::unique_ptr<gru::Discord>& discord, int dir = 0) { const bool r = settings_row_clicked_impl(row, a, discord, dir); if (r) g_settings_refresh = true; return r; }
+static bool settings_row_clicked_impl(int row, const Args& a, std::unique_ptr<gru::Discord>& discord, int dir) {   // dir: -1 / +1 for the volume rows (left or right half of the row, left / right key), 0 = confirm
     static const double renders[] = {1.0, 1.5, 2.0, 3.0}; static const char* aas[] = {"off", "lite", "fxaa", "smaa"}; static const int fpss[] = {30, 60, 90, 120}; const std::string file = gfx_file(a);
     if (row == kMusicVol || row == kSfxVol) { int& v = row == kMusicVol ? g_music_vol : g_sfx_vol; v = dir < 0 ? std::max(0, v - 10) : dir > 0 ? std::min(100, v + 10) : (v >= 100 ? 0 : v + 10); save_audio_volumes(a.launcher_settings); std::fprintf(stderr, "[settings] %s volume %d%%\n", row == kMusicVol ? "music" : "sound effects", v); return true; }
     if (row == kDiscord) { g_discord_on = !g_discord_on; save_shared_discord_setting(a.launcher_settings, g_discord_on); if (!g_discord_on) discord.reset(); else if (a.discord && !discord) discord = std::make_unique<gru::Discord>(a.discord_id); std::fprintf(stderr, "[settings] discord presence %s\n", g_discord_on ? "on" : "off"); return true; }
@@ -685,7 +688,7 @@ int main(int argc, char** argv) {
             if (hidden_at >= 0 && a.widescreen_patches && gru::g_screen_soon > 0 && gru::g_screen_soon-- % 4 == 0) session.event_screens_tick();
             if (hidden_at >= 0 && frames % 60 == 20) audio_follow(a.launcher_settings);
             if (hidden_at >= 0 && frames % 10 == 3) { session.apply_audio_volumes(g_music_vol, g_sfx_vol); static bool gain_set = false; if (!gain_set && session.audio_ready()) { gain_set = true; gru::set_master_gain(1.f); } }   // until the game's own levels are in place, nothing plays louder than the louder of the two
-            if (hidden_at >= 0) { session.game_settings_follow(); if (frames % 10 == 5) { tick_settings(session); restart_watch(session, a); } }
+            if (hidden_at >= 0) { session.game_settings_follow(); if (frames % 10 == 5 || g_settings_refresh) { tick_settings(session); restart_watch(session, a); } }
             if (hidden_at >= 0 && a.widescreen_patches && (frames % 6 == 3 || session.slots_closed())) session.slots_tick();
             if (hidden_at >= 0) { if (frames - hidden_at < 600 ? frames % 2 == 0 : frames % 20 == 0) session.quality(true); if (frames - hidden_at >= 45) gru::g_ui_settled = true; }
             if (hidden_at >= 0 && frames % 20 == 0) session.frame_rate(a.fps);   // the game sets its own limit (60) and may do so again
@@ -738,7 +741,7 @@ int main(int argc, char** argv) {
         if (i > 450) session.game_settings_follow();
         if (i > 450 && i % 60 == 20) audio_follow(a.launcher_settings);
         if (i > 450 && i % 10 == 3) session.apply_audio_volumes(g_music_vol, g_sfx_vol);
-        if (i > 450 && i % 10 == 5) { tick_settings(session); restart_watch(session, a); }
+        if (i > 450 && (i % 10 == 5 || g_settings_refresh)) { tick_settings(session); restart_watch(session, a); }
         if (a.widescreen_patches && i > 450 && (i % 6 == 3 || session.slots_closed())) session.slots_tick();
         if (i >= 450 && i % 20 == 0) session.frame_rate(a.fps);
         { const auto asked = gru::overlay::changes(); for (const auto& c : asked) std::fprintf(stderr, "[cheat] menu asked %d %lld %d -> %d\n", c.item, c.amount, int(c.set), session.cheat(c.item, c.amount, c.set));

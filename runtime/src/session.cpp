@@ -1016,6 +1016,18 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
     }
     if (const uint64_t lr = br.klass("UnityEngine.UI", "LayoutRebuilder")) { const uint64_t f = br.method(lr, "ForceRebuildLayoutImmediate", 1); if (f && settings_dirty_) br.invoke(f, 0, {content}); }
     settings_dirty_ = false; settings_made_ = true;
+    {   // the banner: a copy of our first header bar, kept on the page itself (not in the list) so it is always in view
+        uint64_t root = content; for (int up = 0; up < 6 && root; up++) { root = br.call_method(root, "get_parent"); if (root && name_of(root) == "pnl_content") break; }
+        if (root && name_of(root) == "pnl_content") {
+            uint64_t bar = find_child(root, "GRU_banner");
+            size_t src = 0; for (size_t i = 0; i < rows.size(); i++) if (!rows[i].header && !rows[i].hidden && !rows[i].spacer && !rows[i].has_tick && rows[i].volume < 0 && rows[i].cells.empty() && mine[i]) { src = i; break; }
+            if (!bar && !settings_banner_.empty() && !rows.empty() && mine[src]) {
+                const uint64_t go0 = br.call_method(mine[src], "get_gameObject"), cp = go0 ? br.invoke(inst, 0, {go0}) : 0, cpt = cp ? br.call_method(cp, "get_transform") : 0;
+                if (cpt) { mem.write<uint8_t>(idx + 16, 0); br.call_method(cpt, "SetParent", {root, idx + 16}); br.call_method(cp, "set_name", {make_string("GRU_banner")}); bar = cpt;
+                    float v[2] = {0.f, 0.f}; std::memcpy(mem.ptr(idx + 32, 8), v, 8); br.call_method(bar, "set_anchorMin", {idx + 32}); v[0] = 1.f; std::memcpy(mem.ptr(idx + 32, 8), v, 8); br.call_method(bar, "set_anchorMax", {idx + 32});
+                    v[0] = 0.5f; std::memcpy(mem.ptr(idx + 32, 8), v, 8); br.call_method(bar, "set_pivot", {idx + 32});
+                    v[0] = 0.f; v[1] = 100.f; std::memcpy(mem.ptr(idx + 32, 8), v, 8); br.call_method(bar, "set_sizeDelta", {idx + 32}); v[1] = 92.f; std::memcpy(mem.ptr(idx + 32, 8), v, 8); br.call_method(bar, "set_anchoredPosition", {idx + 32}); } }
+            if (bar) { if (!settings_banner_.empty()) { set_title(bar, settings_banner_, false); set_active(find_child(bar, "CheckmarkCell(Clone)/btn_cellButton"), false); set_active(find_child(bar, "CheckmarkCell(Clone)/img_background"), true); } set_active(bar, !settings_banner_.empty()); } } }
     // keyboard and pad: the game's own rows are linked to ours so Up and Down walk through all of them (the game builds its links when it makes its rows, ours are added here)
     settings_nodes_.assign(rows.size(), 0);
     {

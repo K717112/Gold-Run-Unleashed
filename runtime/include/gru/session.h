@@ -49,6 +49,7 @@ public:
     // Music / sound-effect volume (percent): the game only has on and off, so this sets the level of its own audio mixer groups "Music" and "SFX" (never touched while both are 100 and were never changed).
     void apply_audio_volumes(int music_pct, int sfx_pct);
     bool audio_ready() const { return audio_ready_; }   // the mixer has been given both levels (or there is nothing to give)
+    void set_settings_banner(const std::string& t) { settings_banner_ = t; }   // a bar above the credits footer of the Settings page, outside the list (empty = none)
     int settings_cell_zone(int row, float nx, float ny) const;   // which of a row's cells (0..3) the point is on, or -1
     int settings_volume_zone(int row, float nx, float ny) const;   // -1 on the "-", +1 on the "+", 0 anywhere else   // our row that has the keyboard / pad focus, or -1
     int game_settings_click(float nx, float ny) const;                   // which of our rows is under this point (0..1), or -1
@@ -124,7 +125,7 @@ private:
     void outline_off();
     bool outline_update(uint64_t tr, uint64_t g);
     uint64_t scroll_focus_seen_ = 0; std::vector<std::array<float, 8>> settings_vol_rects_; std::vector<std::array<float, 16>> settings_cell_rects_; bool audio_ready_ = false; uint64_t audio_gem_ = 0; int audio_calls_ = 0, audio_last_[2] = {-1, -1}; uint64_t audio_names_[2] = {0, 0};
-    std::vector<std::array<float, 4>> hover_rects_, settings_rects_; bool settings_made_ = false, settings_dirty_ = false; std::vector<uint64_t> settings_nodes_, settings_chain_; int restart_prompt_ = 0, restart_wait_ = 0; bool restart_words_on_ = false, exit_words_changed_ = false; std::string exit_words_[3]; int settings_pop_row_ = -1, settings_pop_step_ = 0; float settings_pad_applied_ = -1.f, settings_pad_base_ = 0.f; uint64_t follow_orig_ = 0; std::vector<uint64_t> follow_ours_;
+    std::vector<std::array<float, 4>> hover_rects_, settings_rects_; std::string settings_banner_; bool settings_made_ = false, settings_dirty_ = false; std::vector<uint64_t> settings_nodes_, settings_chain_; int restart_prompt_ = 0, restart_wait_ = 0; bool restart_words_on_ = false, exit_words_changed_ = false; std::string exit_words_[3]; int settings_pop_row_ = -1, settings_pop_step_ = 0; float settings_pad_applied_ = -1.f, settings_pad_base_ = 0.f; uint64_t follow_orig_ = 0; std::vector<uint64_t> follow_ours_;
     int esc_recent_ = 0;   // frames since Esc was pressed outside a run (the exit dialog may be open)
     int quit_in_ = 0;   // frames until the window is closed after the exit dialog's Yes
     int hl_node_ = 0;   // instance id of the focused node, so the same item is never re-applied
