@@ -17,6 +17,7 @@
 #include "ramps.h"
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <cstdio>
 #include <filesystem>
 #include <algorithm>
@@ -1076,18 +1077,24 @@ void Session::apply_audio_volumes(int music, int sfx) {
     const int want[2] = {music, sfx};
     if (want[0] == 100 && want[1] == 100 && (audio_last_[0] == -1 || audio_last_[0] == 100) && (audio_last_[1] == -1 || audio_last_[1] == 100)) return;   // never changed: leave the game alone
     Il2cppBridge br(*machine_); auto& mem = machine_->mem();
+    uint64_t obj = br.klass("UnityEngine", "Object"), k = br.klass("Outfit7.TalkingTomGoldRun.Managers.Audio", "GameAudioEventManager"); if (!obj || !k) return;
     if (!audio_gem_ || ++audio_calls_ % 120 == 0) {
-        uint64_t obj = br.klass("UnityEngine", "Object"), k = br.klass("Outfit7.TalkingTomGoldRun.Managers.Audio", "GameAudioEventManager"); uint64_t find = obj ? br.method(obj, "FindObjectsOfType", 2) : 0; if (!find || !k) return;
-        uint64_t arr = br.invoke(find, 0, {br.type_object(k), 1}); audio_gem_ = (arr && mem.read<int32_t>(arr + 0x18) > 0) ? mem.read<uint64_t>(arr + 0x20) : 0; if (!audio_gem_) return;
-        if (!audio_names_[0]) { static const char* fields[2] = {"MixerParamNameMusic", "MixerParamNameSfx"}; const uint64_t out = machine_->alloc(16);
-            for (int q = 0; q < 2; q++) { const uint64_t fld = br.call_raw("il2cpp_class_get_field_from_name", {k, machine_->alloc_cstr(fields[q])}); mem.write<uint64_t>(out, 0); if (fld) br.call_raw("il2cpp_field_static_get_value", {fld, out}); audio_names_[q] = mem.read<uint64_t>(out); } } }
-    const uint64_t mixer = mem.read<uint64_t>(audio_gem_ + 0x68); if (!mixer || !audio_names_[0] || !audio_names_[1] || !patch_buf_) return;
+        uint64_t find = br.method(obj, "FindObjectsOfType", 2); if (!find) return;
+        uint64_t arr = br.invoke(find, 0, {br.type_object(k), 1}); audio_gem_ = (arr && mem.read<int32_t>(arr + 0x18) > 0) ? mem.read<uint64_t>(arr + 0x20) : 0; if (!audio_gem_) return; }
+    const uint64_t mixer = mem.read<uint64_t>(audio_gem_ + 0x68); if (!mixer || !patch_buf_) return;
+    // The parameter names are the game's own static strings. They are read again on every call and checked before use: a string kept from an earlier call can be moved or freed by the game's memory cleanup, and a name with a garbage length made the mixer hash for seconds (the game froze).
+    static const char* fields[2] = {"MixerParamNameMusic", "MixerParamNameSfx"}; static const char* expect[2] = {"Music", "SFX"}; static uint64_t field_ptr[2] = {0, 0};
+    const uint64_t out = patch_buf_ + 40;
     for (int q = 0; q < 2; q++) {
         if (mem.read<uint8_t>(audio_gem_ + 0x70 + q)) continue;   // the game's own mute is on (music, then sound effects): leave it
         if (want[q] == audio_last_[q] && audio_calls_ % 6 != 0) continue;   // the game puts the level back to full when it un-mutes: look again now and then
+        if (!field_ptr[q]) { static uint64_t names[2] = {0, 0}; if (!names[q]) names[q] = machine_->alloc_cstr(fields[q]); field_ptr[q] = br.call_raw("il2cpp_class_get_field_from_name", {k, names[q]}); if (!field_ptr[q]) continue; }
+        mem.write<uint64_t>(out, 0); br.call_raw("il2cpp_field_static_get_value", {field_ptr[q], out}); const uint64_t sv = mem.read<uint64_t>(out);
+        bool good = sv && mem.read<int32_t>(sv + 0x10) == int(std::strlen(expect[q])); for (int c = 0; good && expect[q][c]; c++) good = mem.read<uint16_t>(sv + 0x14 + 2 * c) == uint16_t(expect[q][c]);
+        if (!good) { static int said = 0; if (said++ < 5) std::fprintf(stderr, "[audio] the mixer name for %s is not readable right now: skipped\n", expect[q]); continue; }
         const float db = want[q] <= 0 ? -80.f : 20.f * std::log10(float(want[q]) / 100.f);
-        const bool changed = want[q] != audio_last_[q]; mem.write<float>(patch_buf_ + 56, db); const uint64_t ok = br.call_method(mixer, "SetFloat", {audio_names_[q], patch_buf_ + 56}); audio_last_[q] = want[q];
-        if (changed) { mem.write<float>(patch_buf_ + 60, 123.f); br.call_method(mixer, "GetFloat", {audio_names_[q], patch_buf_ + 60}); const uint64_t okp = ok ? br.unbox(ok) : 0; std::fprintf(stderr, "[audio] %s volume %d%%: %.1f dB (accepted %d, mixer reads back %.1f)\n", q == 0 ? "music" : "sound effects", want[q], db, okp ? int(mem.read<uint8_t>(okp)) : -1, mem.read<float>(patch_buf_ + 60)); } }
+        const bool changed = want[q] != audio_last_[q]; mem.write<float>(patch_buf_ + 56, db); const uint64_t ok = br.call_method(mixer, "SetFloat", {sv, patch_buf_ + 56}); audio_last_[q] = want[q];
+        if (changed) { const uint64_t okp = ok ? br.unbox(ok) : 0; std::fprintf(stderr, "[audio] %s volume %d%%: %.1f dB (accepted %d)\n", q == 0 ? "music" : "sound effects", want[q], db, okp ? int(mem.read<uint8_t>(okp)) : -1); } }
 }
 int Session::game_settings_click(float nx, float ny) const {
     for (size_t i = 0; i < settings_rects_.size(); i++) { const auto& r = settings_rects_[i]; if (r[2] > r[0] && nx >= r[0] && nx <= r[2] && ny >= r[1] && ny <= r[3]) return int(i); }
