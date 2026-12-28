@@ -54,7 +54,38 @@ static bool shared_discord_setting(const std::string& file, bool fallback) {
 static void save_shared_discord_setting(const std::string& file, bool on) {
     if (file.empty()) return; try { nlohmann::json j = nlohmann::json::object(); { std::ifstream in(std::filesystem::u8path(file)); if (in) { nlohmann::json r = nlohmann::json::parse(in, nullptr, false); if (r.is_object()) j = r; } }
         j["discord_presence"] = on; std::ofstream out(std::filesystem::u8path(file), std::ios::trunc); out << j.dump(2); } catch (...) {} }
-bool g_discord_on = true;   // the "DISCORD PRESENCE" row on the game's Settings page
+bool g_discord_on = true;
+// Graphics rows on the game's Settings page: values live in settings/graphics.json (next to launcher.json) and apply the next time the game starts.
+struct GfxChoice { double render = 2.0; std::string aa = "off"; int fps = 60; bool wide = false; };
+static GfxChoice g_gfx_now, g_gfx_start;
+static std::string gfx_file(const Args& a) { return a.launcher_settings.empty() ? std::string() : [&] { const auto u = (std::filesystem::u8path(a.launcher_settings).parent_path() / "graphics.json").u8string(); return std::string(u.begin(), u.end()); }(); }
+static GfxChoice load_gfx_choice(const std::string& file) {
+    GfxChoice g; if (file.empty()) return g; try { std::ifstream in(std::filesystem::u8path(file)); nlohmann::json j = nlohmann::json::parse(in, nullptr, false); if (!j.is_object()) return g;
+        g.render = std::clamp(j.value("render_scale", g.render), 1.0, 4.0); g.aa = j.value("anti_aliasing", g.aa); g.fps = j.value("frame_limit", g.fps); g.wide = j.value("widescreen_patches", g.wide); } catch (...) {} return g; }
+static void save_gfx_key(const std::string& file, const char* key, const nlohmann::json& value) {
+    if (file.empty()) return; try { nlohmann::json j = nlohmann::json::object(); { std::ifstream in(std::filesystem::u8path(file)); if (in) { nlohmann::json r = nlohmann::json::parse(in, nullptr, false); if (r.is_object()) j = r; } }
+        j[key] = value; std::ofstream out(std::filesystem::u8path(file), std::ios::trunc); out << j.dump(2); } catch (...) {} }
+static std::string render_text(double r) { char b[16]; std::snprintf(b, sizeof b, r == int(r) ? "%.0fX" : "%.1fX", r); return b; }
+static std::string upper(std::string s) { for (auto& c : s) c = char(std::toupper((unsigned char)c)); return s; }
+static std::vector<gru::GameSettingsRow> settings_rows() {
+    std::vector<gru::GameSettingsRow> r; r.push_back({"AUDIO", true, false, true}); r.push_back({"GENERAL", true, false}); r.push_back({"DISCORD PRESENCE", false, g_discord_on});
+    r.push_back({"GRAPHICS", true, false});
+    { gru::GameSettingsRow x{"RENDER QUALITY: " + render_text(g_gfx_now.render)}; x.has_tick = false; r.push_back(x); }
+    { gru::GameSettingsRow x{"ANTI-ALIASING: " + upper(g_gfx_now.aa)}; x.has_tick = false; r.push_back(x); }
+    { gru::GameSettingsRow x{"FPS CAP: " + (g_gfx_now.fps > 0 ? std::to_string(g_gfx_now.fps) : std::string("NONE"))}; x.has_tick = false; r.push_back(x); }
+    r.push_back({"WIDESCREEN PATCHES", false, g_gfx_now.wide});
+    { gru::GameSettingsRow x{"CHANGES APPLY WHEN YOU START THE GAME AGAIN", true, false}; x.hidden = g_gfx_now.render == g_gfx_start.render && g_gfx_now.aa == g_gfx_start.aa && g_gfx_now.fps == g_gfx_start.fps && g_gfx_now.wide == g_gfx_start.wide; r.push_back(x); }
+    return r; }
+// A click on one of our rows: true when it was ours.
+static bool settings_row_clicked(int row, const Args& a, std::unique_ptr<gru::Discord>& discord) {
+    static const double renders[] = {1.0, 1.5, 2.0, 3.0}; static const char* aas[] = {"off", "lite", "fxaa", "smaa"}; static const int fpss[] = {30, 60, 90, 120}; const std::string file = gfx_file(a);
+    if (row == 2) { g_discord_on = !g_discord_on; save_shared_discord_setting(a.launcher_settings, g_discord_on); if (!g_discord_on) discord.reset(); else if (a.discord && !discord) discord = std::make_unique<gru::Discord>(a.discord_id); std::fprintf(stderr, "[settings] discord presence %s\n", g_discord_on ? "on" : "off"); return true; }
+    if (row == 4) { int k = 0; for (int i = 0; i < 4; i++) if (renders[i] <= g_gfx_now.render + 0.01) k = i; g_gfx_now.render = renders[(k + 1) % 4]; save_gfx_key(file, "render_scale", g_gfx_now.render); std::fprintf(stderr, "[settings] render quality %s\n", render_text(g_gfx_now.render).c_str()); return true; }
+    if (row == 5) { int k = 0; for (int i = 0; i < 4; i++) if (g_gfx_now.aa == aas[i]) k = i; g_gfx_now.aa = aas[(k + 1) % 4]; save_gfx_key(file, "anti_aliasing", g_gfx_now.aa); std::fprintf(stderr, "[settings] anti-aliasing %s\n", g_gfx_now.aa.c_str()); return true; }
+    if (row == 6) { int k = -1; for (int i = 0; i < 4; i++) if (fpss[i] <= g_gfx_now.fps) k = i; g_gfx_now.fps = fpss[(k + 1) % 4]; save_gfx_key(file, "frame_limit", g_gfx_now.fps); std::fprintf(stderr, "[settings] fps cap %d\n", g_gfx_now.fps); return true; }
+    if (row == 7) { g_gfx_now.wide = !g_gfx_now.wide; save_gfx_key(file, "widescreen_patches", g_gfx_now.wide); std::fprintf(stderr, "[settings] widescreen patches %s\n", g_gfx_now.wide ? "on" : "off"); return true; }
+    return false; }
+   // the "DISCORD PRESENCE" row on the game's Settings page
 gru_controls::Controls g_controls = gru_controls::defaults();   // the keys and buttons the player chose (settings/controls.json); the defaults when there is no file
 
 gru::Offer offer(const std::string& s) { return s == "ask" ? gru::Offer::Ask : s == "give" ? gru::Offer::Give : gru::Offer::Off; }
@@ -452,7 +483,7 @@ int main(int argc, char** argv) {
             if (yes) ShellExecuteW(nullptr, L"open", address.c_str(), nullptr, nullptr, SW_SHOWNORMAL); };
         gru::Session session; std::string err;
         if (!session.start(a.opt, err)) { std::fprintf(stderr, "could not start the game: %s\n", err.c_str()); g_failed = true; g_quit = true; return; }
-        g_discord_on = shared_discord_setting(a.launcher_settings, true); std::unique_ptr<gru::Discord> discord; if (a.discord && g_discord_on) discord = std::make_unique<gru::Discord>(a.discord_id);   // Show what I'm playing on Discord; ends (and takes the presence down) with the window
+        g_discord_on = shared_discord_setting(a.launcher_settings, true); g_gfx_now = g_gfx_start = load_gfx_choice(gfx_file(a)); std::unique_ptr<gru::Discord> discord; if (a.discord && g_discord_on) discord = std::make_unique<gru::Discord>(a.discord_id);   // Show what I'm playing on Discord; ends (and takes the presence down) with the window
         session.set_fatal_error_callback([](const std::string& message) {
 #ifdef _WIN32
             static std::string last; if (message == last || g_quit) return; last = message;   // the same error again is only logged
@@ -509,7 +540,7 @@ int main(int argc, char** argv) {
                 if (e.kind == 200) { g_ptr_x = e.x; g_ptr_y = e.y; g_ptr_dirty = true; if (e.x != mx || e.y != my) session.clear_highlight(); mx = e.x; my = e.y; if (!left && !running()) session.mouse(gru::kActionHoverMove, mx, my, 0); }   // a held-button drag is never sent, and the release lands where the press did: the game can never see a swipe
                 else if (e.kind == 201) { mx = e.x; my = e.y; left = true; g_down_x = int(mx); g_down_y = int(my); down_in_run = running() && !session.ui_button_at(mx / std::max(1.f, float(g_w)), my / std::max(1.f, float(g_h))); { static int n = 0; if (n++ < 200) std::fprintf(stderr, "[input] click at %.0f,%.0f%s\n", mx, my, down_in_run ? " (in a run, not on a button: only hits the robber)" : ""); } session.clear_highlight();
                     if (down_in_run) { session.nav_command(9); }   // in a run the game gets no mouse at all, so nothing can read it as a swipe or a steer; a click hits the robber, like R
-                    else if (const int row = session.game_settings_click(mx / std::max(1.f, float(g_w)), my / std::max(1.f, float(g_h))); row == 2) { g_discord_on = !g_discord_on; save_shared_discord_setting(a.launcher_settings, g_discord_on); if (!g_discord_on) discord.reset(); else if (a.discord && !discord) discord = std::make_unique<gru::Discord>(a.discord_id); down_in_run = true; session.game_settings_tick({{"AUDIO", true, false, true}, {"GENERAL", true, false}, {"DISCORD PRESENCE", false, g_discord_on}}); }
+                    else if (const int row = session.game_settings_click(mx / std::max(1.f, float(g_w)), my / std::max(1.f, float(g_h))); row >= 0 && settings_row_clicked(row, a, discord)) { down_in_run = true; session.game_settings_tick(settings_rows()); }
                     else if (session.exit_dialog_click(mx / std::max(1.f, float(g_w)), my / std::max(1.f, float(g_h)))) { down_in_run = true; }   // pressed as a controller would; the up event is swallowed too
                     else { session.mouse(gru::kActionHoverMove, mx, my, 0); session.mouse(gru::kActionDown, mx, my, 1); session.mouse(gru::kActionButtonPress, mx, my, 1, 1); } }
                 else if (e.kind == 202) { mx = e.x; my = e.y; left = false; if (!down_in_run) { session.mouse(gru::kActionButtonRelease, g_down_x, g_down_y, 0, 1); session.mouse(gru::kActionUp, g_down_x, g_down_y, 0); } }
@@ -552,7 +583,7 @@ int main(int argc, char** argv) {
             if (discord && g_discord_on && discord->enabled() && hidden_at >= 0 && frames % 60 == 30) { static const gru::Presence kPhase[] = {gru::Presence::Menus, gru::Presence::Characters, gru::Presence::Run}; { int ph = std::clamp(session.presence_phase(), 0, 2); discord->set(kPhase[ph], ph == 2 ? session.presence_score() : std::string()); } }
             if (hidden_at >= 0 && a.widescreen_patches && (frames % 30 == 0 || (gru::g_patch_soon > 0 && gru::g_patch_soon-- % 4 == 0))) session.patch_tick();
             if (hidden_at >= 0 && a.widescreen_patches && gru::g_screen_soon > 0 && gru::g_screen_soon-- % 4 == 0) session.event_screens_tick();
-            if (hidden_at >= 0) { session.game_settings_follow(); if (frames % 10 == 5) session.game_settings_tick({{"AUDIO", true, false, true}, {"GENERAL", true, false}, {"DISCORD PRESENCE", false, g_discord_on}}); }
+            if (hidden_at >= 0) { session.game_settings_follow(); if (frames % 10 == 5) session.game_settings_tick(settings_rows()); }
             if (hidden_at >= 0 && a.widescreen_patches && (frames % 6 == 3 || session.slots_closed())) session.slots_tick();
             if (hidden_at >= 0) { if (frames - hidden_at < 600 ? frames % 2 == 0 : frames % 20 == 0) session.quality(true); if (frames - hidden_at >= 45) gru::g_ui_settled = true; }
             if (hidden_at >= 0 && frames % 20 == 0) session.frame_rate(a.fps);   // the game sets its own limit (60) and may do so again
@@ -577,7 +608,7 @@ int main(int argc, char** argv) {
     gru::overlay::set_render_scale(std::min(std::max(a.render_scale, 1.0f), 4.0f));
     gru::Session session; std::string err;
     if (!session.start(a.opt, err)) { std::fprintf(stderr, "could not start the game: %s\n", err.c_str()); return 1; }
-    g_discord_on = shared_discord_setting(a.launcher_settings, true); std::unique_ptr<gru::Discord> discord; if (a.discord && g_discord_on) discord = std::make_unique<gru::Discord>(a.discord_id);   // for tests with a stand-in Discord
+    g_discord_on = shared_discord_setting(a.launcher_settings, true); g_gfx_now = g_gfx_start = load_gfx_choice(gfx_file(a)); std::unique_ptr<gru::Discord> discord; if (a.discord && g_discord_on) discord = std::make_unique<gru::Discord>(a.discord_id);   // for tests with a stand-in Discord
     auto next = Clock::now();
     if (const char* wd = std::getenv("GRU_WATCHDOG")) { const int secs = std::max(1, std::atoi(wd)); std::thread([&session, secs] { for (;;) { std::this_thread::sleep_for(std::chrono::seconds(secs)); session.machine().request_dump(); } }).detach(); }   // development aid: every N seconds, say where each guest thread is
     int presents = 0;   // development aids: save frames as PPM files and tap the screen
@@ -603,7 +634,7 @@ int main(int argc, char** argv) {
         if (a.widescreen_patches && i > 450 && (i % 30 == 0 || (gru::g_patch_soon > 0 && gru::g_patch_soon-- % 4 == 0))) session.patch_tick();
         if (i > 450 && a.widescreen_patches && gru::g_screen_soon > 0 && gru::g_screen_soon-- % 4 == 0) session.event_screens_tick();
         if (i > 450) session.game_settings_follow();
-        if (i > 450 && i % 10 == 5) session.game_settings_tick({{"AUDIO", true, false, true}, {"GENERAL", true, false}, {"DISCORD PRESENCE", false, g_discord_on}});
+        if (i > 450 && i % 10 == 5) session.game_settings_tick(settings_rows());
         if (a.widescreen_patches && i > 450 && (i % 6 == 3 || session.slots_closed())) session.slots_tick();
         if (i >= 450 && i % 20 == 0) session.frame_rate(a.fps);
         { const auto asked = gru::overlay::changes(); for (const auto& c : asked) std::fprintf(stderr, "[cheat] menu asked %d %lld %d -> %d\n", c.item, c.amount, int(c.set), session.cheat(c.item, c.amount, c.set));
@@ -639,7 +670,7 @@ int main(int argc, char** argv) {
             else if (st.what == "click") {
                 static bool continue_click = true; if (i == st.frame) continue_click = true;
                 if (i == st.frame) session.mouse(gru::kActionHoverMove, st.x, st.y, 0);
-                if (i == st.frame + 1 && session.game_settings_click(st.x / float(a.opt.width), st.y / float(a.opt.height)) == 2) { g_discord_on = !g_discord_on; save_shared_discord_setting(a.launcher_settings, g_discord_on); if (!g_discord_on) discord.reset(); else if (a.discord && !discord) discord = std::make_unique<gru::Discord>(a.discord_id); std::fprintf(stderr, "[settings] discord presence %s\n", g_discord_on ? "on" : "off"); session.game_settings_tick({{"AUDIO", true, false, true}, {"GENERAL", true, false}, {"DISCORD PRESENCE", false, g_discord_on}}); continue_click = false; }
+                if (i == st.frame + 1 && settings_row_clicked(session.game_settings_click(st.x / float(a.opt.width), st.y / float(a.opt.height)), a, discord)) { session.game_settings_tick(settings_rows()); continue_click = false; }
                 else if (i == st.frame + 1) { session.mouse(gru::kActionDown, st.x, st.y, 1); session.mouse(gru::kActionButtonPress, st.x, st.y, 1, 1); }
                 if (i == st.frame + 5 && continue_click) { session.mouse(gru::kActionButtonRelease, st.x, st.y, 0, 1); session.mouse(gru::kActionUp, st.x, st.y, 0); }
             }

@@ -14,7 +14,7 @@
 #include <vector>
 
 namespace gru {
-struct GameSettingsRow { std::string title; bool header = false; bool checked = false; bool first = false; };
+struct GameSettingsRow { std::string title; bool header = false; bool checked = false; bool first = false; bool has_tick = true; bool hidden = false; };
 
 struct SessionOptions {
     std::string lib_dir;    // folder with libil2cpp.so, libmain.so, libunity.so (extracted from the player's APK)

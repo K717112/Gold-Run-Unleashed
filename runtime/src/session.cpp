@@ -885,7 +885,7 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
     Il2cppBridge br(*machine_); auto& mem = machine_->mem(); settings_rects_.clear();
     // the game's own first checkmark row: the game's list of active cells also holds our copies, which must not be taken for it
     uint64_t cell = 0, cell_t = 0, wrap_t = 0, content = 0; bool any = false;
-    for (int nth = 0; nth < 8; nth++) {
+    for (int nth = 0; nth < 24; nth++) {
         const uint64_t c = find_active(br, *machine_, "Outfit7.TalkingTomGoldRun.UI", "CheckmarkCellController", nth); if (!c) break; any = true;
         const uint64_t ct = br.call_method(c, "get_transform"), wt2 = ct ? br.call_method(ct, "get_parent") : 0, wgo = wt2 ? br.call_method(wt2, "get_gameObject") : 0, nm = wgo ? br.call_method(wgo, "get_name") : 0;
         std::string name; if (nm) { const int n = mem.read<int32_t>(nm + 0x10); for (int k = 0; k < n && k < 12; k++) name += char(mem.read<uint16_t>(nm + 0x14 + 2 * k)); }
@@ -955,8 +955,9 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
                 if (ob && nb && project_rect(br, *machine_, ob, 0, a4, &w3) && project_rect(br, *machine_, nb, 0, b4, &w3) && shown < 6 && (std::fabs(a4[0] - b4[0]) > 0.01f || std::fabs(a4[2] - b4[2]) > 0.01f)) { shown++; std::fprintf(stderr, "[settings] our row is not where the game's is: ours %.3f %.3f %.3f %.3f, game's %.3f %.3f %.3f %.3f\n", b4[0], b4[1], b4[2], b4[3], a4[0], a4[1], a4[2], a4[3]); } } }
         set_title(wt, rows[i].title, rows[i].header);
         const uint64_t btn = find_child(wt, "CheckmarkCell(Clone)/btn_cellButton"), tick = find_child(wt, "CheckmarkCell(Clone)/btn_cellButton/img_checkmark");
-        if (rows[i].header) { set_active(btn, false); set_active(find_child(wt, "CheckmarkCell(Clone)/img_background"), false); } else set_active(tick, rows[i].checked);
-        bgs.push_back(rows[i].header ? 0 : find_child(wt, "CheckmarkCell(Clone)/img_background"));
+        if (rows[i].header) { set_active(btn, false); set_active(find_child(wt, "CheckmarkCell(Clone)/img_background"), false); } else if (!rows[i].has_tick) set_active(btn, false); else set_active(tick, rows[i].checked);
+        { const uint64_t wgo = br.call_method(wt, "get_gameObject"); const uint64_t act = wgo ? br.call_method(wgo, "get_activeSelf") : 0, q = act ? br.unbox(act) : 0; const bool now = q ? mem.read<uint8_t>(q) != 0 : true; if (now == rows[i].hidden) { mem.write<uint8_t>(idx + 16, rows[i].hidden ? 0 : 1); br.call_method(wgo, "SetActive", {idx + 16}); settings_dirty_ = true; } }
+        bgs.push_back((rows[i].header || rows[i].hidden) ? 0 : find_child(wt, "CheckmarkCell(Clone)/img_background"));
     }
     if (const uint64_t lr = br.klass("UnityEngine.UI", "LayoutRebuilder")) { const uint64_t f = br.method(lr, "ForceRebuildLayoutImmediate", 1); if (f && settings_dirty_) br.invoke(f, 0, {content}); }
     settings_dirty_ = false; settings_made_ = true;
