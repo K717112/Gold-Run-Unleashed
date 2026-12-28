@@ -9,12 +9,15 @@
 #define MA_NO_GENERATION
 #include <miniaudio.h>
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
 #include <vector>
 
 namespace gru {
+namespace { std::atomic<float> g_master{1.0f}; }
+void set_master_gain(float g) { g_master = std::clamp(g, 0.0f, 1.0f); }
 namespace {
 // Plays what the game produces. The device is opened with the game's own sample rate and channel count (the system converts for the
 // speakers), and playback waits for a small head start so the gaps between frames do not turn into crackling. A backlog (the game catches up on its audio after a stall)
@@ -51,6 +54,7 @@ private:
         if (!playing_) { if (queue_.size() < head_start) { std::fill(out, out + want, 0.0f); return; } playing_ = true; }
         size_t have = std::min(want, queue_.size());
         std::memcpy(out, queue_.data(), have * 4); std::fill(out + have, out + want, 0.0f);
+        if (const float g = g_master; g < 0.999f) for (size_t i = 0; i < have; i++) out[i] *= g;
         queue_.erase(queue_.begin(), queue_.begin() + ptrdiff_t(have));
         if (have < want) playing_ = false;   // ran dry: wait for a new head start
     }

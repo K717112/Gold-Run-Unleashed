@@ -9,4 +9,5 @@ namespace gru {
 std::shared_ptr<AudioSink> make_device_sink();   // null if no output device could be opened
 void play_clip(const std::vector<uint8_t>& mp3);   // plays a short mp3 once on its own device (the launch sound)
 void stop_clip();
+void set_master_gain(float g);   // 0..1 on everything the game plays: kept low at the start until the game's own volume levels are in place
 }
