@@ -882,6 +882,7 @@ bool Session::dump_ui_tree(const std::string& full_arg) {
 // Our rows on the game's own "Settings" page (the one with Music and Sound Effects): copies of its checkmark rows, added below them. The game does not know about them, so a click on
 // one is taken by us (game_settings_click) and the tick shown here is set from what the player passes in. Nothing is kept between ticks except where the rows are on screen.
 void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
+    restart_tick();
     Il2cppBridge br(*machine_); auto& mem = machine_->mem(); settings_rects_.clear();
     // the game's own first checkmark row: the game's list of active cells also holds our copies, which must not be taken for it
     uint64_t cell = 0, cell_t = 0, wrap_t = 0, content = 0; bool any = false;
@@ -1111,7 +1112,60 @@ bool Session::exit_dialog_click(float nx, float ny) {
     int ok = bool_of(br, *machine_, br.call_method(yes, "TrySubmitFromController"));
     if (ok != 1) { bool f = false; br.call_method(yes, "FireActionClick", {}, &f); ok = f ? 1 : 0; }
     std::fprintf(stderr, "[input] exit dialog: Yes %s\n", ok == 1 ? "pressed" : "was not accepted");
+    if (restart_words_on_ && on_restart) on_restart();
     quit_in_ = 45; return true;   // the game gets a moment to save, then the window closes
+}
+// The exit dialog's words, replaced: used for the restart question. The game's own dialog (message, Yes, No) is kept, so it looks like the rest of the game. The texts are found by the names of
+// their objects (txt_exitGame, txt_yes, txt_no); what they said before is kept the first time, and an empty argument puts the old words back. Returns how many texts were changed.
+int Session::exit_dialog_words(const std::string& message, const std::string& yes, const std::string& no) {
+    Il2cppBridge br(*machine_); auto& mem = machine_->mem(); const uint64_t idx = machine_->alloc(16);
+    uint64_t obj = br.klass("UnityEngine", "Object"), k = br.klass("Outfit7.TalkingTomGoldRun.Controller.UI.Dialog", "ExitGameDialogController");
+    uint64_t find = obj ? br.method(obj, "FindObjectsOfType", 2) : 0; if (!find || !k) return 0;
+    uint64_t arr = br.invoke(find, 0, {br.type_object(k), 1}); const int n = arr ? mem.read<int32_t>(arr + 0x18) : 0; if (n < 1) return 0;   // the engine does not report this dialog as active
+    const uint64_t dlg = mem.read<uint64_t>(arr + 0x20), root = dlg ? br.call_method(dlg, "get_transform") : 0; if (!root) return 0;
+    auto str = [&](uint64_t v) { std::string out; if (!v) return out; const int len = mem.read<int32_t>(v + 0x10); for (int i = 0; i < len && i < 120; i++) { const uint16_t c = mem.read<uint16_t>(v + 0x14 + 2 * i); out += c < 128 ? char(c) : '?'; } return out; };
+    auto make = [&](const std::string& t) { const uint64_t p = machine_->heap().alloc(t.size() + 1); std::memcpy(mem.ptr(p, t.size() + 1), t.c_str(), t.size() + 1); const uint64_t r = br.call_raw("il2cpp_string_new", {p}); machine_->heap().free(p); return r; };
+    const bool put_back = message.empty();
+    int changed = 0, visited = 0;
+    std::function<void(uint64_t, int)> walk = [&](uint64_t t, int depth) {
+        if (!t || ++visited > 80) return; const uint64_t go = br.call_method(t, "get_gameObject"); if (!go) return;
+        const std::string name = str(br.call_method(go, "get_name"));
+        if (name == "txt_exitGame" || name == "txt_yes" || name == "txt_no") {
+            uint64_t comp = 0; for (auto& kk : {std::pair<const char*, const char*>{"TMPro", "TMP_Text"}, {"TMPro", "TextMeshProUGUI"}, {"UnityEngine.UI", "Text"}}) { const uint64_t cc = br.klass(kk.first, kk.second); if (cc && !comp) comp = br.call_method(go, "GetComponent", {br.type_object(cc)}); }
+            std::string& saved = name == "txt_exitGame" ? exit_words_[0] : name == "txt_yes" ? exit_words_[1] : exit_words_[2];
+            if (comp) { const std::string now = str(br.call_method(comp, "get_text")); const std::string& want = name == "txt_exitGame" ? message : name == "txt_yes" ? yes : no;
+                if (!put_back && saved.empty() && !exit_words_changed_) saved = now;
+                const std::string& to = put_back ? saved : want;
+                if (!to.empty() && now != to) { br.call_method(comp, "set_text", {make(to)}); changed++; } } }
+        const uint64_t b = br.call_method(t, "get_childCount"), q = b ? br.unbox(b) : 0; const int cn = q ? mem.read<int32_t>(q) : 0;
+        for (int i = 0; i < cn && i < 30 && depth < 8; i++) { mem.write<int32_t>(idx, i); walk(br.call_method(t, "GetChild", {idx}), depth + 1); }
+    };
+    walk(root, 0);
+    if (!put_back && changed > 0) exit_words_changed_ = true; if (put_back) exit_words_changed_ = false;
+    return changed;
+}
+// Is the exit dialog on screen? (its background object is active in the hierarchy; the controller itself reports "not active" even when it shows)
+bool Session::exit_dialog_visible() {
+    Il2cppBridge br(*machine_); auto& mem = machine_->mem();
+    uint64_t obj = br.klass("UnityEngine", "Object"), k = br.klass("Outfit7.TalkingTomGoldRun.Controller.UI.Dialog", "ExitGameDialogController");
+    uint64_t find = obj ? br.method(obj, "FindObjectsOfType", 2) : 0; if (!find || !k) return false;
+    uint64_t arr = br.invoke(find, 0, {br.type_object(k), 1}); const int n = arr ? mem.read<int32_t>(arr + 0x18) : 0; if (n < 1) return false;
+    const uint64_t dlg = mem.read<uint64_t>(arr + 0x20), root = dlg ? br.call_method(dlg, "get_transform") : 0; if (!root) return false;
+    const uint64_t str = br.call_raw("il2cpp_string_new", {machine_->alloc_cstr("pnl_content")}), pc = br.call_method(root, "Find", {str}), go = pc ? br.call_method(pc, "get_gameObject") : 0;
+    const uint64_t b = go ? br.call_method(go, "get_activeInHierarchy") : 0, q = b ? br.unbox(b) : 0; return q && mem.read<uint8_t>(q);
+}
+// Is the game's Settings popup open?
+bool Session::settings_open() {
+    Il2cppBridge br(*machine_); return find_active(br, *machine_, "Outfit7.TalkingTomGoldRun.Controller.UI", "GameSettingsUiController") != 0;
+}
+// The restart question: after the player closes Settings with a change waiting, the game's exit dialog opens with other words. Yes then asks the player to start the game again.
+void Session::restart_prompt() { restart_prompt_ = 90; restart_wait_ = 8; }   // Back is pressed a moment later, when the Settings popup has finished closing
+void Session::restart_tick() {
+    if (restart_prompt_ <= 0 && !exit_words_changed_) return;
+    if (restart_wait_ > 0 && --restart_wait_ == 0) escape();
+    else if (restart_wait_ == 0 && restart_prompt_ > 0 && !exit_words_changed_ && restart_prompt_ % 6 == 0 && !exit_dialog_visible()) escape();   // Back is not always taken right after Settings closes: again until the dialog is there
+    if (restart_prompt_ > 0) { restart_prompt_--; if (!exit_words_changed_ && exit_dialog_words("Restart the game to apply your changes?", "RESTART", "LATER") > 0) { restart_words_on_ = true; restart_prompt_ = 0; } }
+    if (exit_words_changed_ && restart_prompt_ <= 0 && !exit_dialog_visible()) { exit_dialog_words("", "", ""); restart_words_on_ = false; }   // closed again: the next Esc shows the usual question
 }
 // Enter (or A on a pad) on the exit dialog: when the focus is on Yes, press it the way the mouse click does (the game's own Submit on it did nothing in this port).
 bool Session::exit_dialog_submit() {
@@ -1141,6 +1195,7 @@ bool Session::exit_dialog_submit() {
     int ok = bool_of(br, *machine_, br.call_method(yes, "TrySubmitFromController"));
     if (ok != 1) { bool f = false; br.call_method(yes, "FireActionClick", {}, &f); ok = f ? 1 : 0; }
     std::fprintf(stderr, "[input] exit dialog: Yes %s\n", ok == 1 ? "pressed" : "was not accepted");
+    if (restart_words_on_ && on_restart) on_restart();
     quit_in_ = 45; return true;
 }
 void Session::garage_action() {

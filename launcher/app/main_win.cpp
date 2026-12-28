@@ -577,7 +577,8 @@ void play() {
     if (g_set.debug_menu) cmd += L" --debug-menu";
     { std::string e; save_launcher(g_layout, g_set, e); }   // the game reads launcher.json
     { const std::filesystem::path controls = g_layout.settings() / "controls.json"; std::error_code none; if (std::filesystem::exists(controls, none)) cmd += L" --controls \"" + controls.wstring() + L"\""; }
-    if (kDiscordReady) cmd += L" --discord --launcher-settings \"" + (g_layout.settings() / "launcher.json").wstring() + L"\"";   // the game's Settings page shares this choice with the launcher
+    if (kDiscordReady) cmd += L" --discord --launcher-settings \"" + (g_layout.settings() / "launcher.json").wstring() + L"\"";
+    { const std::filesystem::path flag = g_layout.settings() / "restart.flag"; std::error_code none; std::filesystem::remove(flag, none); cmd += L" --restart-flag \"" + flag.wstring() + L"\""; }   // the game asks for a restart by writing this file (its Settings page, after a graphics change)   // the game's Settings page shares this choice with the launcher
     { std::error_code none; std::filesystem::remove(g_layout.cache() / L"before-cheats.zip", none); }   // left by builds that backed up for the debug menu
     STARTUPINFOW si{sizeof si}; PROCESS_INFORMATION pi{};
     if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, g_layout.runtime().c_str(), &si, &pi)) { MessageBoxW(g_win, L"Could not start the game window (runtime\\GoldRun.exe).", L"Gold Run: Unleashed", MB_ICONERROR); return; }
@@ -750,7 +751,8 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         if (GetDlgItem(g_win, kAA)) SendDlgItemMessageW(g_win, kAA, CB_SETCURSEL, now.anti_aliasing == "smaa" ? 3 : now.anti_aliasing == "fxaa" ? 2 : now.anti_aliasing == "lite" ? 1 : 0, 0);
         if (GetDlgItem(g_win, kFps)) { static const int caps[] = {30, 60, 90, 120}; int fi = 1, best = 1 << 30; for (int i = 0; i < 4; i++) { const int d = std::abs(caps[i] - (now.frame_limit == 0 ? 120 : now.frame_limit)); if (d < best) { best = d; fi = i; } } SendDlgItemMessageW(g_win, kFps, CB_SETCURSEL, fi, 0); }
         if (HWND c = GetDlgItem(g_win, kWidePatches)) { SetWindowLongPtrW(c, GWLP_USERDATA, now.widescreen_patches ? 1 : 0); InvalidateRect(c, nullptr, FALSE); } } }
-        if (g_stop_asked && game_running() && GetTickCount64() - g_stop_asked > 4000) { TerminateProcess(g_game, 0); g_stop_asked = 0; } update_play(); POINT p; GetCursorPos(&p); HWND w = WindowFromPoint(p); if (w != g_hover) { HWND old = g_hover; g_hover = w; if (old) InvalidateRect(old, nullptr, FALSE); if (w) InvalidateRect(w, nullptr, FALSE); } return 0; }
+        if (g_stop_asked && game_running() && GetTickCount64() - g_stop_asked > 4000) { TerminateProcess(g_game, 0); g_stop_asked = 0; } { static bool was_running = false; const bool now_running = game_running(); if (was_running && !now_running) { std::error_code none; const std::filesystem::path flag = g_layout.settings() / "restart.flag"; if (std::filesystem::exists(flag, none)) { std::filesystem::remove(flag, none); play(); } } was_running = now_running; }   // the game closed after "Restart": start it again
+        update_play(); POINT p; GetCursorPos(&p); HWND w = WindowFromPoint(p); if (w != g_hover) { HWND old = g_hover; g_hover = w; if (old) InvalidateRect(old, nullptr, FALSE); if (w) InvalidateRect(w, nullptr, FALSE); } return 0; }
         case WM_COMMAND: {
             int id = LOWORD(wp), code = HIWORD(wp);
             if (id >= kTabHome && id <= kTabCreator && code == BN_CLICKED) { show_tab(id - kTabHome); for (int t = kTabHome; t <= kTabCreator; t++) InvalidateRect(GetDlgItem(h, t), nullptr, FALSE); }

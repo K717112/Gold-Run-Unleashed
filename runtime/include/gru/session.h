@@ -50,6 +50,9 @@ public:
     std::string presence_score();   // for Discord: "Score: 5,234,323 (x57)" while in a run, else empty
     int presence_phase();   // for Discord: 0 in the menus, 1 on the character screen, 2 in a run
     bool ui_button_at(float nx, float ny);
+    int exit_dialog_words(const std::string& message, const std::string& yes, const std::string& no);   // retitles the exit dialog (the restart question); empty message puts the old words back
+    bool exit_dialog_visible(); bool settings_open(); void restart_prompt(); void restart_tick();
+    std::function<void()> on_restart;   // called when the player says Restart on the restart question (the player writes the flag the launcher looks for)
     bool exit_dialog_submit();                  // Enter / A on the exit dialog's Yes
     void refresh_hover();                       // look up where the clickable things are (calls into the game)
     bool hover_at(float nx, float ny) const;    // is one of them under this point (0..1)? uses the last look-up
@@ -113,7 +116,7 @@ private:
     std::unique_ptr<Jvm> jvm_;
     void outline_off();
     bool outline_update(uint64_t tr, uint64_t g);
-    std::vector<std::array<float, 4>> hover_rects_, settings_rects_; bool settings_made_ = false, settings_dirty_ = false; int settings_pop_row_ = -1, settings_pop_step_ = 0; float settings_pad_applied_ = -1.f, settings_pad_base_ = 0.f; uint64_t follow_orig_ = 0; std::vector<uint64_t> follow_ours_;
+    std::vector<std::array<float, 4>> hover_rects_, settings_rects_; bool settings_made_ = false, settings_dirty_ = false; int restart_prompt_ = 0, restart_wait_ = 0; bool restart_words_on_ = false, exit_words_changed_ = false; std::string exit_words_[3]; int settings_pop_row_ = -1, settings_pop_step_ = 0; float settings_pad_applied_ = -1.f, settings_pad_base_ = 0.f; uint64_t follow_orig_ = 0; std::vector<uint64_t> follow_ours_;
     int esc_recent_ = 0;   // frames since Esc was pressed outside a run (the exit dialog may be open)
     int quit_in_ = 0;   // frames until the window is closed after the exit dialog's Yes
     int hl_node_ = 0;   // instance id of the focused node, so the same item is never re-applied

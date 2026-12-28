@@ -44,6 +44,7 @@ std::atomic<bool> g_quit{false}, g_asking{false};   // g_asking: the error box i
 struct Args {
     std::string controls;   // settings/controls.json: the keys and buttons the player chose
     int fps = 60;   // frame-rate limit, 0 = none
+    std::string restart_flag;   // a file the launcher looks for after the game closes: when it is there the launcher starts the game again
     std::string launcher_settings;   // launcher.json: where the in-game settings page keeps what it shares with the launcher
     gru::SessionOptions opt; std::string backend = "d3d11"; int headless_frames = 0, shot_every = 0, tap_at = -1; float tap_x = 0, tap_y = 0; std::string shot, log, cache; bool audio = true, debug = false; std::string aa = "off", script, ui_tree, ui_activate, il2cpp_find, il2cpp_eval, icon, loading; float render_scale = 1.0f; std::string window_mode = "windowed"; bool debug_menu = false; bool discord = false; std::string discord_id; bool free_window = false, widescreen = false, widescreen_patches = false;
 };
@@ -77,6 +78,15 @@ static std::vector<gru::GameSettingsRow> settings_rows() {
     { gru::GameSettingsRow x{"CHANGES APPLY WHEN YOU START THE GAME AGAIN", true, false}; x.hidden = g_gfx_now.render == g_gfx_start.render && g_gfx_now.aa == g_gfx_start.aa && g_gfx_now.fps == g_gfx_start.fps && g_gfx_now.wide == g_gfx_start.wide; r.push_back(x); }
     { gru::GameSettingsRow x{"", true, false}; x.spacer = true; r.push_back(x); }
     return r; }
+// When the player closes Settings and a graphics choice is waiting for a restart, the game asks (once for each set of waiting values) whether to restart now.
+static void restart_watch(gru::Session& session, const Args& a) {
+    static bool was_open = false; static std::string asked;
+    const bool open = session.settings_open();
+    if (was_open && !open && !a.restart_flag.empty() && (g_gfx_now.render != g_gfx_start.render || g_gfx_now.aa != g_gfx_start.aa || g_gfx_now.fps != g_gfx_start.fps || g_gfx_now.wide != g_gfx_start.wide)) {
+        const std::string key = std::to_string(g_gfx_now.render) + g_gfx_now.aa + std::to_string(g_gfx_now.fps) + (g_gfx_now.wide ? "w" : "n");
+        if (key != asked) { asked = key; session.restart_prompt(); } }
+    was_open = open;
+}
 // A click on one of our rows: true when it was ours.
 static bool settings_row_clicked(int row, const Args& a, std::unique_ptr<gru::Discord>& discord) {
     static const double renders[] = {1.0, 1.5, 2.0, 3.0}; static const char* aas[] = {"off", "lite", "fxaa", "smaa"}; static const int fpss[] = {30, 60, 90, 120}; const std::string file = gfx_file(a);
@@ -98,7 +108,7 @@ bool parse(int argc, char** argv, Args& a) {
     for (int i = 1; i < argc; i++) {
         std::string k = argv[i]; auto val = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
         if (k == "--controls") a.controls = val(); else if (k == "--libs") a.opt.lib_dir = val(); else if (k == "--data") a.opt.data_dir = val(); else if (k == "--user") a.opt.user_dir = val();
-        else if (k == "--launcher-settings") a.launcher_settings = val();
+        else if (k == "--launcher-settings") a.launcher_settings = val(); else if (k == "--restart-flag") a.restart_flag = val();
         else if (k == "--width") a.opt.width = std::atoi(val().c_str()); else if (k == "--height") a.opt.height = std::atoi(val().c_str()); else if (k == "--apk") a.opt.apk_path = val(); else if (k == "--assets") a.opt.assets_path = val(); else if (k == "--backend") a.backend = val(); else if (k == "--headless") a.headless_frames = std::atoi(val().c_str()); else if (k == "--shot") { a.shot = val(); a.shot_every = std::atoi(val().c_str()); } else if (k == "--tap") std::sscanf(val().c_str(), "%d:%f:%f", &a.tap_at, &a.tap_x, &a.tap_y); else if (k == "--debug") a.debug = true; else if (k == "--debug-menu") a.debug_menu = true; else if (k == "--discord") a.discord = true; else if (k == "--discord-id") a.discord_id = val(); else if (k == "--icon") a.icon = val(); else if (k == "--loading") a.loading = val(); else if (k == "--no-city-snow") a.opt.city_snow = false; else if (k == "--cache") a.opt.cache_dir = val(); else if (k == "--render-scale") a.render_scale = float(std::atof(val().c_str())); else if (k == "--aa") a.aa = val(); else if (k == "--script") a.script = val(); else if (k == "--ui-activate") a.ui_activate = val(); else if (k == "--ui-tree") a.ui_tree = val(); else if (k == "--il2cpp-find") a.il2cpp_find = val(); else if (k == "--il2cpp-eval") a.il2cpp_eval = val(); else if (k == "--log") a.log = val(); else if (k == "--no-audio") a.audio = false;
         else if (k == "--fps") { int f = std::atoi(val().c_str()); a.fps = (f <= 0 || f > 120) ? 120 : f; } else if (k == "--window-mode") a.window_mode = val(); else if (k == "--free") a.free_window = true; else if (k == "--widescreen") a.widescreen = true; else if (k == "--widescreen-patches") a.widescreen_patches = true; else if (k == "--ads") gru::g_offers.ads = offer(val()); else if (k == "--purchases") gru::g_offers.purchases = offer(val()); else if (k == "--event-plan") a.opt.event_plan = read_text(val());
         else { std::fprintf(stderr, "unknown option %s\n", k.c_str()); return false; }
@@ -484,7 +494,9 @@ int main(int argc, char** argv) {
             if (yes) ShellExecuteW(nullptr, L"open", address.c_str(), nullptr, nullptr, SW_SHOWNORMAL); };
         gru::Session session; std::string err;
         if (!session.start(a.opt, err)) { std::fprintf(stderr, "could not start the game: %s\n", err.c_str()); g_failed = true; g_quit = true; return; }
-        g_discord_on = shared_discord_setting(a.launcher_settings, true); g_gfx_now = g_gfx_start = load_gfx_choice(gfx_file(a)); std::unique_ptr<gru::Discord> discord; if (a.discord && g_discord_on) discord = std::make_unique<gru::Discord>(a.discord_id);   // Show what I'm playing on Discord; ends (and takes the presence down) with the window
+        session.on_restart = [&a] { if (a.restart_flag.empty()) return; if (FILE* f = std::fopen(a.restart_flag.c_str(), "wb")) { std::fputs("restart", f); std::fclose(f); std::fprintf(stderr, "[settings] restart asked: the launcher starts the game again\n"); } };
+        session.on_restart = [&a] { if (a.restart_flag.empty()) return; if (FILE* f = std::fopen(a.restart_flag.c_str(), "wb")) { std::fputs("restart", f); std::fclose(f); std::fprintf(stderr, "[settings] restart asked: the launcher starts the game again\n"); } };
+    g_discord_on = shared_discord_setting(a.launcher_settings, true); g_gfx_now = g_gfx_start = load_gfx_choice(gfx_file(a)); std::unique_ptr<gru::Discord> discord; if (a.discord && g_discord_on) discord = std::make_unique<gru::Discord>(a.discord_id);   // Show what I'm playing on Discord; ends (and takes the presence down) with the window
         session.set_fatal_error_callback([](const std::string& message) {
 #ifdef _WIN32
             static std::string last; if (message == last || g_quit) return; last = message;   // the same error again is only logged
@@ -584,7 +596,7 @@ int main(int argc, char** argv) {
             if (discord && g_discord_on && discord->enabled() && hidden_at >= 0 && frames % 60 == 30) { static const gru::Presence kPhase[] = {gru::Presence::Menus, gru::Presence::Characters, gru::Presence::Run}; { int ph = std::clamp(session.presence_phase(), 0, 2); discord->set(kPhase[ph], ph == 2 ? session.presence_score() : std::string()); } }
             if (hidden_at >= 0 && a.widescreen_patches && (frames % 30 == 0 || (gru::g_patch_soon > 0 && gru::g_patch_soon-- % 4 == 0))) session.patch_tick();
             if (hidden_at >= 0 && a.widescreen_patches && gru::g_screen_soon > 0 && gru::g_screen_soon-- % 4 == 0) session.event_screens_tick();
-            if (hidden_at >= 0) { session.game_settings_follow(); if (frames % 10 == 5) session.game_settings_tick(settings_rows()); }
+            if (hidden_at >= 0) { session.game_settings_follow(); if (frames % 10 == 5) { session.game_settings_tick(settings_rows()); restart_watch(session, a); } }
             if (hidden_at >= 0 && a.widescreen_patches && (frames % 6 == 3 || session.slots_closed())) session.slots_tick();
             if (hidden_at >= 0) { if (frames - hidden_at < 600 ? frames % 2 == 0 : frames % 20 == 0) session.quality(true); if (frames - hidden_at >= 45) gru::g_ui_settled = true; }
             if (hidden_at >= 0 && frames % 20 == 0) session.frame_rate(a.fps);   // the game sets its own limit (60) and may do so again
@@ -635,7 +647,7 @@ int main(int argc, char** argv) {
         if (a.widescreen_patches && i > 450 && (i % 30 == 0 || (gru::g_patch_soon > 0 && gru::g_patch_soon-- % 4 == 0))) session.patch_tick();
         if (i > 450 && a.widescreen_patches && gru::g_screen_soon > 0 && gru::g_screen_soon-- % 4 == 0) session.event_screens_tick();
         if (i > 450) session.game_settings_follow();
-        if (i > 450 && i % 10 == 5) session.game_settings_tick(settings_rows());
+        if (i > 450 && i % 10 == 5) { session.game_settings_tick(settings_rows()); restart_watch(session, a); }
         if (a.widescreen_patches && i > 450 && (i % 6 == 3 || session.slots_closed())) session.slots_tick();
         if (i >= 450 && i % 20 == 0) session.frame_rate(a.fps);
         { const auto asked = gru::overlay::changes(); for (const auto& c : asked) std::fprintf(stderr, "[cheat] menu asked %d %lld %d -> %d\n", c.item, c.amount, int(c.set), session.cheat(c.item, c.amount, c.set));
@@ -652,6 +664,7 @@ int main(int argc, char** argv) {
                 static const float dx[] = {-1, 1, 0, 0}, dy[] = {0, 0, -1, 1}; int k = i - st.frame; if (k >= 0 && k <= 5) { float t = k <= 4 ? k * 0.25f : 1.0f, d = a.opt.height * 0.18f;
                     session.touch(k == 0 ? gru::kActionDown : k == 5 ? gru::kActionUp : gru::kActionMove, 1, a.opt.width * 0.5f + dx[st.code & 3] * d * t, a.opt.height * 0.55f + dy[st.code & 3] * d * t); } }
             else if (st.what == "wide") { if (i == st.frame) { session.wide_probe(); session.widescreen(st.code != 0); session.wide_probe(); } }
+            else if (st.what == "esc") { if (i == st.frame) session.escape(); }   // development aid: the Esc key
             else if (st.what == "resize") { if (i == st.frame) session.resize(int(st.x), int(st.y)); }
             else if (st.what == "cheat") { if (i == st.frame) { std::fprintf(stderr, "[cheat] asked %d %d -> %d\n", st.code, int(st.y), session.cheat(st.code, (long long)st.y, false)); } if (i == st.frame + 2) { const auto v = session.cheat_values(); for (size_t k = 0; k < v.size(); k++) std::fprintf(stderr, "[cheat] %s = %lld\n", gru::kCheatItems[k].name, v[k]); } }
             else if (st.what == "menu") { if (i == st.frame) gru::overlay::set_open(st.code != 0); }
