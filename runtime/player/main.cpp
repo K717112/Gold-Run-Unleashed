@@ -542,7 +542,7 @@ int main(int argc, char** argv) {
             if (discord && g_discord_on && discord->enabled() && hidden_at >= 0 && frames % 60 == 30) { static const gru::Presence kPhase[] = {gru::Presence::Menus, gru::Presence::Characters, gru::Presence::Run}; { int ph = std::clamp(session.presence_phase(), 0, 2); discord->set(kPhase[ph], ph == 2 ? session.presence_score() : std::string()); } }
             if (hidden_at >= 0 && a.widescreen_patches && (frames % 30 == 0 || (gru::g_patch_soon > 0 && gru::g_patch_soon-- % 4 == 0))) session.patch_tick();
             if (hidden_at >= 0 && a.widescreen_patches && gru::g_screen_soon > 0 && gru::g_screen_soon-- % 4 == 0) session.event_screens_tick();
-            if (hidden_at >= 0) { if (frames % 10 == 5) session.game_settings_tick({{"GENERAL", true, false}, {"DISCORD PRESENCE", false, g_discord_on}}); }
+            if (hidden_at >= 0) { session.game_settings_follow(); if (frames % 10 == 5) session.game_settings_tick({{"GENERAL", true, false}, {"DISCORD PRESENCE", false, g_discord_on}}); }
             if (hidden_at >= 0 && a.widescreen_patches && (frames % 6 == 3 || session.slots_closed())) session.slots_tick();
             if (hidden_at >= 0) { if (frames - hidden_at < 600 ? frames % 2 == 0 : frames % 20 == 0) session.quality(true); if (frames - hidden_at >= 45) gru::g_ui_settled = true; }
             if (hidden_at >= 0 && frames % 20 == 0) session.frame_rate(a.fps);   // the game sets its own limit (60) and may do so again
@@ -592,6 +592,7 @@ int main(int argc, char** argv) {
         if (a.widescreen && i == 450) { session.widescreen(true); session.widescreen_patches(a.widescreen_patches); }
         if (a.widescreen_patches && i > 450 && (i % 30 == 0 || (gru::g_patch_soon > 0 && gru::g_patch_soon-- % 4 == 0))) session.patch_tick();
         if (i > 450 && a.widescreen_patches && gru::g_screen_soon > 0 && gru::g_screen_soon-- % 4 == 0) session.event_screens_tick();
+        if (i > 450) session.game_settings_follow();
         if (i > 450 && i % 10 == 5) session.game_settings_tick({{"GENERAL", true, false}, {"DISCORD PRESENCE", false, g_discord_on}});
         if (a.widescreen_patches && i > 450 && (i % 6 == 3 || session.slots_closed())) session.slots_tick();
         if (i >= 450 && i % 20 == 0) session.frame_rate(a.fps);
