@@ -1126,7 +1126,7 @@ int Session::settings_volume_zone(int row, float nx, float ny) const {
 }
 void Session::apply_audio_volumes(int music, int sfx) {
     const int want[2] = {music, sfx};
-    if (want[0] == 100 && want[1] == 100 && (audio_last_[0] == -1 || audio_last_[0] == 100) && (audio_last_[1] == -1 || audio_last_[1] == 100)) return;   // never changed: leave the game alone
+    if (want[0] == 100 && want[1] == 100 && (audio_last_[0] == -1 || audio_last_[0] == 100) && (audio_last_[1] == -1 || audio_last_[1] == 100)) { audio_ready_ = true; return; }   // never changed: leave the game alone
     Il2cppBridge br(*machine_); auto& mem = machine_->mem();
     uint64_t obj = br.klass("UnityEngine", "Object"), k = br.klass("Outfit7.TalkingTomGoldRun.Managers.Audio", "GameAudioEventManager"); if (!obj || !k) return;
     if (!audio_gem_ || ++audio_calls_ % 120 == 0) {
@@ -1146,6 +1146,7 @@ void Session::apply_audio_volumes(int music, int sfx) {
         const float db = want[q] <= 0 ? -80.f : 20.f * std::log10(float(want[q]) / 100.f);
         const bool changed = want[q] != audio_last_[q]; mem.write<float>(patch_buf_ + 56, db); const uint64_t ok = br.call_method(mixer, "SetFloat", {sv, patch_buf_ + 56}); audio_last_[q] = want[q];
         if (changed) { const uint64_t okp = ok ? br.unbox(ok) : 0; std::fprintf(stderr, "[audio] %s volume %d%%: %.1f dB (accepted %d)\n", q == 0 ? "music" : "sound effects", want[q], db, okp ? int(mem.read<uint8_t>(okp)) : -1); } }
+    audio_ready_ = (audio_last_[0] != -1 || mem.read<uint8_t>(audio_gem_ + 0x70)) && (audio_last_[1] != -1 || mem.read<uint8_t>(audio_gem_ + 0x71));
 }
 int Session::game_settings_click(float nx, float ny) const {
     for (size_t i = 0; i < settings_rects_.size(); i++) { const auto& r = settings_rects_[i]; if (r[2] > r[0] && nx >= r[0] && nx <= r[2] && ny >= r[1] && ny <= r[3]) return int(i); }
