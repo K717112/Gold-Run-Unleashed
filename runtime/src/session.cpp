@@ -992,6 +992,22 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
                         if (q != 1) { const uint64_t fq = br.unbox(br.call_method(tc, "get_fontSize")); mem.write<uint8_t>(idx + 16, 0); br.call_method(tc, "set_resizeTextForBestFit", {idx + 16}); if (fq) { mem.write<int32_t>(idx + 16, int(mem.read<int32_t>(fq) * 1.9f)); br.call_method(tc, "set_fontSize", {idx + 16}); } } } }   // the "-" and "+" are larger than the value
                 const uint64_t pgo = br.call_method(pt, "get_gameObject"), tcls = br.klass("UnityEngine.UI", "Text"), tc = (pgo && tcls) ? br.call_method(pgo, "GetComponent", {br.type_object(tcls)}) : 0;
                 if (tc) br.call_method(tc, "set_text", {make_string(texts[q])}); } }
+        if (!rows[i].cells.empty()) {   // the Controls rows: up to four small texts at the right end, each one its own click target
+            const uint64_t inner = find_child(wt, "CheckmarkCell(Clone)"), title_t = find_child(wt, "CheckmarkCell(Clone)/txt_title"), title_go = title_t ? br.call_method(title_t, "get_gameObject") : 0;
+            for (int q = 0; q < 4 && inner && title_go; q++) {
+                const std::string name = "GRU_cell" + std::to_string(q), path = "CheckmarkCell(Clone)/" + name; uint64_t pt = find_child(wt, path.c_str());
+                if (!pt) { const uint64_t cp = br.invoke(inst, 0, {title_go}), cpt = cp ? br.call_method(cp, "get_transform") : 0; if (!cpt) break;
+                    mem.write<uint64_t>(idx + 8, 0); mem.write<uint8_t>(idx + 16, 0); br.call_method(cpt, "SetParent", {inner, idx + 16}); br.call_method(cp, "set_name", {make_string(name)}); pt = cpt;
+                    float a2[2] = {1.f, 0.f}; std::memcpy(mem.ptr(idx + 32, 8), a2, 8); br.call_method(pt, "set_anchorMin", {idx + 32}); a2[1] = 1.f; std::memcpy(mem.ptr(idx + 32, 8), a2, 8); br.call_method(pt, "set_anchorMax", {idx + 32});
+                    float pv[2] = {1.f, 0.5f}; std::memcpy(mem.ptr(idx + 32, 8), pv, 8); br.call_method(pt, "set_pivot", {idx + 32});
+                    float sd[2] = {300.f, 0.f}; std::memcpy(mem.ptr(idx + 32, 8), sd, 8); br.call_method(pt, "set_sizeDelta", {idx + 32});
+                    float ap[2] = {-20.f - 310.f * float(3 - q), 0.f}; std::memcpy(mem.ptr(idx + 32, 8), ap, 8); br.call_method(pt, "set_anchoredPosition", {idx + 32});
+                    const uint64_t tcls = br.klass("UnityEngine.UI", "Text"), tc = (cp && tcls) ? br.call_method(cp, "GetComponent", {br.type_object(tcls)}) : 0;
+                    if (tc) { mem.write<int32_t>(idx + 16, 4); br.call_method(tc, "set_alignment", {idx + 16});
+                        const uint64_t fq = br.unbox(br.call_method(tc, "get_fontSize")); if (fq) { const int fs = mem.read<int32_t>(fq); mem.write<int32_t>(idx + 16, 8); br.call_method(tc, "set_resizeTextMinSize", {idx + 16}); mem.write<int32_t>(idx + 16, fs); br.call_method(tc, "set_resizeTextMaxSize", {idx + 16}); }
+                        mem.write<uint8_t>(idx + 16, 1); br.call_method(tc, "set_resizeTextForBestFit", {idx + 16}); } }
+                const uint64_t pgo = br.call_method(pt, "get_gameObject"), tcls = br.klass("UnityEngine.UI", "Text"), tc = (pgo && tcls) ? br.call_method(pgo, "GetComponent", {br.type_object(tcls)}) : 0;
+                if (tc) br.call_method(tc, "set_text", {make_string(size_t(q) < rows[i].cells.size() ? rows[i].cells[size_t(q)] : std::string())}); } }
         const uint64_t btn = find_child(wt, "CheckmarkCell(Clone)/btn_cellButton"), tick = find_child(wt, "CheckmarkCell(Clone)/btn_cellButton/img_checkmark");
         if (rows[i].header) { set_active(btn, false); set_active(find_child(wt, "CheckmarkCell(Clone)/img_background"), false); } else if (!rows[i].has_tick) set_active(btn, false); else set_active(tick, rows[i].checked);
         { const uint64_t wgo = br.call_method(wt, "get_gameObject"); const uint64_t act = wgo ? br.call_method(wgo, "get_activeSelf") : 0, q = act ? br.unbox(act) : 0; const bool now = q ? mem.read<uint8_t>(q) != 0 : true; if (now == rows[i].hidden) { mem.write<uint8_t>(idx + 16, rows[i].hidden ? 0 : 1); br.call_method(wgo, "SetActive", {idx + 16}); settings_dirty_ = true; } }
@@ -1033,6 +1049,10 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
     for (size_t i = 0; i < rows.size(); i++) if (rows[i].volume >= 0 && !rows[i].hidden) for (int q = 0; q < 2; q++) {
         const uint64_t pt = find_child(mine[i], q == 0 ? "CheckmarkCell(Clone)/GRU_vol_minus" : "CheckmarkCell(Clone)/GRU_vol_plus"); float r[4]; const char* why = "";
         if (pt && project_rect(br, *machine_, pt, 0, r, &why)) for (int k = 0; k < 4; k++) settings_vol_rects_[i][q * 4 + k] = r[k]; }
+    settings_cell_rects_.assign(rows.size(), std::array<float, 16>{});
+    for (size_t i = 0; i < rows.size(); i++) if (!rows[i].cells.empty() && !rows[i].header && !rows[i].hidden) for (int q = 0; q < 4; q++) {
+        const uint64_t pt = find_child(mine[i], ("CheckmarkCell(Clone)/GRU_cell" + std::to_string(q)).c_str()); float r[4]; const char* why = "";
+        if (pt && project_rect(br, *machine_, pt, 0, r, &why)) for (int k = 0; k < 4; k++) settings_cell_rects_[i][q * 4 + k] = r[k]; }
     for (uint64_t bg : bgs) { float r[4]; const char* why = ""; if (bg && project_rect(br, *machine_, bg, 0, r, &why)) settings_rects_.push_back({r[0], r[1], r[2], r[3]}); else settings_rects_.push_back({0, 0, 0, 0}); }
 }
 // Every frame while the page is open: our row's inner scale follows the game's row, so the pop-in animation looks the same on ours instead of jumping every tenth frame.
@@ -1093,6 +1113,11 @@ void Session::settings_scroll_to_focus() {
         const uint64_t b = br.call_method(c, "get_verticalNormalizedPosition"), q = b ? br.unbox(b) : 0; if (!q) return;
         float v = mem.read<float>(q) - shift / range; v = std::min(1.f, std::max(0.f, v));
         mem.write<float>(patch_buf_, v); br.call_method(c, "set_verticalNormalizedPosition", {patch_buf_}); return; }
+}
+int Session::settings_cell_zone(int row, float nx, float ny) const {
+    if (row < 0 || row >= int(settings_cell_rects_.size())) return -1; const auto& v = settings_cell_rects_[row];
+    for (int q = 0; q < 4; q++) { const int o = q * 4; if (v[o + 2] > v[o] && nx >= v[o] && nx <= v[o + 2] && ny >= v[o + 1] - 0.02f && ny <= v[o + 3] + 0.02f) return q; }
+    return -1;
 }
 int Session::settings_volume_zone(int row, float nx, float ny) const {
     if (row < 0 || row >= int(settings_vol_rects_.size())) return 0; const auto& v = settings_vol_rects_[row]; const float pad = 0.012f;
