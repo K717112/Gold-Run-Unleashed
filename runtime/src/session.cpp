@@ -1071,6 +1071,24 @@ void Session::settings_scroll_to_focus() {
         float v = mem.read<float>(q) - shift / range; v = std::min(1.f, std::max(0.f, v));
         mem.write<float>(patch_buf_, v); br.call_method(c, "set_verticalNormalizedPosition", {patch_buf_}); return; }
 }
+float Session::settings_row_center_x(int row) const { return row >= 0 && row < int(settings_rects_.size()) ? (settings_rects_[row][0] + settings_rects_[row][2]) * 0.5f : 0.5f; }
+void Session::apply_audio_volumes(int music, int sfx) {
+    const int want[2] = {music, sfx};
+    if (want[0] == 100 && want[1] == 100 && (audio_last_[0] == -1 || audio_last_[0] == 100) && (audio_last_[1] == -1 || audio_last_[1] == 100)) return;   // never changed: leave the game alone
+    Il2cppBridge br(*machine_); auto& mem = machine_->mem();
+    if (!audio_gem_ || ++audio_calls_ % 120 == 0) {
+        uint64_t obj = br.klass("UnityEngine", "Object"), k = br.klass("Outfit7.TalkingTomGoldRun.Managers.Audio", "GameAudioEventManager"); uint64_t find = obj ? br.method(obj, "FindObjectsOfType", 2) : 0; if (!find || !k) return;
+        uint64_t arr = br.invoke(find, 0, {br.type_object(k), 1}); audio_gem_ = (arr && mem.read<int32_t>(arr + 0x18) > 0) ? mem.read<uint64_t>(arr + 0x20) : 0; if (!audio_gem_) return;
+        if (!audio_names_[0]) { static const char* fields[2] = {"MixerParamNameMusic", "MixerParamNameSfx"}; const uint64_t out = machine_->alloc(16);
+            for (int q = 0; q < 2; q++) { const uint64_t fld = br.call_raw("il2cpp_class_get_field_from_name", {k, machine_->alloc_cstr(fields[q])}); mem.write<uint64_t>(out, 0); if (fld) br.call_raw("il2cpp_field_static_get_value", {fld, out}); audio_names_[q] = mem.read<uint64_t>(out); } } }
+    const uint64_t mixer = mem.read<uint64_t>(audio_gem_ + 0x68); if (!mixer || !audio_names_[0] || !audio_names_[1] || !patch_buf_) return;
+    for (int q = 0; q < 2; q++) {
+        if (mem.read<uint8_t>(audio_gem_ + 0x70 + q)) continue;   // the game's own mute is on (music, then sound effects): leave it
+        if (want[q] == audio_last_[q] && audio_calls_ % 6 != 0) continue;   // the game puts the level back to full when it un-mutes: look again now and then
+        const float db = want[q] <= 0 ? -80.f : 20.f * std::log10(float(want[q]) / 100.f);
+        const bool changed = want[q] != audio_last_[q]; mem.write<float>(patch_buf_ + 56, db); const uint64_t ok = br.call_method(mixer, "SetFloat", {audio_names_[q], patch_buf_ + 56}); audio_last_[q] = want[q];
+        if (changed) { mem.write<float>(patch_buf_ + 60, 123.f); br.call_method(mixer, "GetFloat", {audio_names_[q], patch_buf_ + 60}); const uint64_t okp = ok ? br.unbox(ok) : 0; std::fprintf(stderr, "[audio] %s volume %d%%: %.1f dB (accepted %d, mixer reads back %.1f)\n", q == 0 ? "music" : "sound effects", want[q], db, okp ? int(mem.read<uint8_t>(okp)) : -1, mem.read<float>(patch_buf_ + 60)); } }
+}
 int Session::game_settings_click(float nx, float ny) const {
     for (size_t i = 0; i < settings_rects_.size(); i++) { const auto& r = settings_rects_[i]; if (r[2] > r[0] && nx >= r[0] && nx <= r[2] && ny >= r[1] && ny <= r[3]) return int(i); }
     return -1;
