@@ -1010,6 +1010,7 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
             relink(0x30, k + 1 < chain.size() ? chain[k + 1] : 0);   // Down
             if (settings_nodes_.size() && k >= game_nodes.size()) { relink(0x38, 0); relink(0x40, 0); } }   // our rows have nothing to the left or right
     }
+    settings_scroll_to_focus();
     game_settings_follow(false);
     for (uint64_t bg : bgs) { float r[4]; const char* why = ""; if (bg && project_rect(br, *machine_, bg, 0, r, &why)) settings_rects_.push_back({r[0], r[1], r[2], r[3]}); else settings_rects_.push_back({0, 0, 0, 0}); }
 }
@@ -1040,6 +1041,29 @@ int Session::settings_focused_row() {
     const uint64_t cur = graph ? br.field_object(graph, "CurrentNode") : 0; if (!cur) return -1;
     for (size_t i = 0; i < settings_nodes_.size(); i++) if (settings_nodes_[i] == cur) return int(i);
     return -1;
+}
+// Keeps the focused settings row inside the scroll view (the game only does this for its own rows).
+void Session::settings_scroll_to_focus() {
+    const int row = settings_focused_row(); if (row < 0 || row >= int(settings_nodes_.size()) || !settings_nodes_[row]) return;
+    Il2cppBridge br(*machine_); auto& mem = machine_->mem(); if (!patch_buf_) return;
+    const uint64_t node_rect = mem.read<uint64_t>(settings_nodes_[row] + 0x60); if (!node_rect) return;
+    uint64_t obj = br.klass("UnityEngine", "Object"), k = br.klass("UnityEngine.UI", "ScrollRect"); uint64_t find = obj ? br.method(obj, "FindObjectsOfType", 2) : 0; if (!find || !k) return;
+    uint64_t arr = br.invoke(find, 0, {br.type_object(k), 0}); const int n = arr ? mem.read<int32_t>(arr + 0x18) : 0;
+    for (int j = 0; j < n && j < 40; j++) { const uint64_t c = mem.read<uint64_t>(arr + 0x20 + 8 * j); if (!c) continue;
+        const uint64_t content = br.field_object(c, "m_Content"), vp = br.field_object(c, "m_Viewport"); if (!content || !vp) continue;
+        float rr[4], cr[4], vr[4]; const char* why = "";
+        if (!project_rect(br, *machine_, node_rect, 0, rr, &why) || !project_rect(br, *machine_, content, 0, cr, &why) || !project_rect(br, *machine_, vp, 0, vr, &why)) continue;
+        if (rr[1] < cr[1] - 0.001f || rr[3] > cr[3] + 0.001f) continue;
+        float vbot = vr[3];   // the credits footer is drawn over the bottom of the scroll view
+        { static uint64_t fname = 0; if (!fname) fname = machine_->alloc_cstr("pnl_bottom"); const uint64_t nm = br.call_raw("il2cpp_string_new", {fname}), go = nm ? br.call_static("UnityEngine", "GameObject", "Find", {nm}) : 0, ft = go ? br.call_method(go, "get_transform") : 0; float fr[4];
+          if (ft && project_rect(br, *machine_, ft, 0, fr, &why) && fr[1] > vr[1] && fr[1] < vr[3]) vbot = fr[1]; }
+        const float range = (cr[3] - cr[1]) - (vr[3] - vr[1]); if (range <= 0.001f) return;
+        float shift = 0.f;
+        if (rr[3] > vbot) shift = rr[3] - vbot; else if (rr[1] < vr[1]) shift = rr[1] - vr[1];
+        if (std::fabs(shift) < 0.002f) return;
+        const uint64_t b = br.call_method(c, "get_verticalNormalizedPosition"), q = b ? br.unbox(b) : 0; if (!q) return;
+        float v = mem.read<float>(q) - shift / range; v = std::min(1.f, std::max(0.f, v));
+        mem.write<float>(patch_buf_, v); br.call_method(c, "set_verticalNormalizedPosition", {patch_buf_}); return; }
 }
 int Session::game_settings_click(float nx, float ny) const {
     for (size_t i = 0; i < settings_rects_.size(); i++) { const auto& r = settings_rects_[i]; if (r[2] > r[0] && nx >= r[0] && nx <= r[2] && ny >= r[1] && ny <= r[3]) return int(i); }

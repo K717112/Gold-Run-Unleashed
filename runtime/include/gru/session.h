@@ -44,7 +44,8 @@ public:
     void game_settings_tick(const std::vector<GameSettingsRow>& rows);   // our rows on the game's Settings page
     void game_settings_follow(bool advance = true);
     void game_settings_pop(int row);
-    int settings_focused_row();   // our row that has the keyboard / pad focus, or -1
+    int settings_focused_row();
+    void settings_scroll_to_focus();   // our row that has the keyboard / pad focus, or -1
     int game_settings_click(float nx, float ny) const;                   // which of our rows is under this point (0..1), or -1
     bool dev_activate(const std::string& name);   // development aid
     bool dump_ui_tree(const std::string& full_class_name);   // development aid
