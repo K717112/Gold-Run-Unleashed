@@ -75,6 +75,7 @@ static std::vector<gru::GameSettingsRow> settings_rows() {
     { gru::GameSettingsRow x{"FPS CAP: " + (g_gfx_now.fps > 0 ? std::to_string(g_gfx_now.fps) : std::string("NONE"))}; x.has_tick = false; r.push_back(x); }
     r.push_back({"WIDESCREEN PATCHES", false, g_gfx_now.wide});
     { gru::GameSettingsRow x{"CHANGES APPLY WHEN YOU START THE GAME AGAIN", true, false}; x.hidden = g_gfx_now.render == g_gfx_start.render && g_gfx_now.aa == g_gfx_start.aa && g_gfx_now.fps == g_gfx_start.fps && g_gfx_now.wide == g_gfx_start.wide; r.push_back(x); }
+    { gru::GameSettingsRow x{"", true, false}; x.spacer = true; r.push_back(x); }
     return r; }
 // A click on one of our rows: true when it was ours.
 static bool settings_row_clicked(int row, const Args& a, std::unique_ptr<gru::Discord>& discord) {

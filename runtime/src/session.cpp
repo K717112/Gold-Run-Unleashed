@@ -927,9 +927,14 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
             {   // let the game set the copy up the way it sets up its own cells (text, scale animation), using the first row's data
                 const uint64_t ccell = find_child(ct, "CheckmarkCell(Clone)"), cgo = ccell ? br.call_method(ccell, "get_gameObject") : 0, ccls = br.klass("Outfit7.TalkingTomGoldRun.UI", "CheckmarkCellController");
                 const uint64_t ctl = (cgo && ccls) ? br.call_method(cgo, "GetComponent", {br.type_object(ccls)}) : 0, data = mem.read<uint64_t>(cell + 0x20);
-                if (ctl && data) { br.call_method(ctl, "UpdateCell", {data}); std::fprintf(stderr, "[settings] set the row up with UpdateCell\n"); } }
+                if (ctl && data) { br.call_method(ctl, "UpdateCell", {data}); std::fprintf(stderr, "[settings] set the row up with UpdateCell\n"); }
+                // our copies must not count as the game's own cells: when a setting is clicked the game builds the page again and hands its cells out to whatever it finds
+                if (ctl) { const uint64_t dd = br.method(obj, "Destroy", 1); if (dd) br.invoke(dd, 0, {ctl}); } }
             settings_dirty_ = true; mine[i] = ct; std::fprintf(stderr, "[settings] added row %zu: %s\n", i, rows[i].title.c_str()); }
         const uint64_t wt = mine[i];
+        if (rows[i].first) {   // the game builds its page again after a click and puts its own rows in front: this one stays on top
+            const uint64_t sb = br.call_method(wt, "GetSiblingIndex"), sq = sb ? br.unbox(sb) : 0;
+            if (sq && mem.read<int32_t>(sq) != 0) { br.call_method(wt, "SetAsFirstSibling"); settings_dirty_ = true; } }
         {   // our row takes the first row's size and scale, every time: the game lays its page out again when it is scaled for a wide window
             static const char* v2[] = {"anchorMin", "anchorMax", "pivot", "sizeDelta"}; bool changed = false;
             for (const char* n : v2) { const uint64_t g = br.call_method(wrap_t, (std::string("get_") + n).c_str()), q = g ? br.unbox(g) : 0, h = br.call_method(wt, (std::string("get_") + n).c_str()), r = h ? br.unbox(h) : 0; if (!q || !r) continue; if (std::memcmp(mem.ptr(q, 8), mem.ptr(r, 8), 8) != 0) { std::memcpy(mem.ptr(idx + 32, 8), mem.ptr(q, 8), 8); br.call_method(wt, (std::string("set_") + n).c_str(), {idx + 32}); changed = true; } }
@@ -957,7 +962,8 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
         const uint64_t btn = find_child(wt, "CheckmarkCell(Clone)/btn_cellButton"), tick = find_child(wt, "CheckmarkCell(Clone)/btn_cellButton/img_checkmark");
         if (rows[i].header) { set_active(btn, false); set_active(find_child(wt, "CheckmarkCell(Clone)/img_background"), false); } else if (!rows[i].has_tick) set_active(btn, false); else set_active(tick, rows[i].checked);
         { const uint64_t wgo = br.call_method(wt, "get_gameObject"); const uint64_t act = wgo ? br.call_method(wgo, "get_activeSelf") : 0, q = act ? br.unbox(act) : 0; const bool now = q ? mem.read<uint8_t>(q) != 0 : true; if (now == rows[i].hidden) { mem.write<uint8_t>(idx + 16, rows[i].hidden ? 0 : 1); br.call_method(wgo, "SetActive", {idx + 16}); settings_dirty_ = true; } }
-        bgs.push_back((rows[i].header || rows[i].hidden) ? 0 : find_child(wt, "CheckmarkCell(Clone)/img_background"));
+        if (rows[i].spacer) set_active(find_child(wt, "CheckmarkCell(Clone)"), false);   // empty space under the last row, so it can be scrolled clear of the credits at the bottom
+        bgs.push_back((rows[i].header || rows[i].hidden || rows[i].spacer) ? 0 : find_child(wt, "CheckmarkCell(Clone)/img_background"));
     }
     if (const uint64_t lr = br.klass("UnityEngine.UI", "LayoutRebuilder")) { const uint64_t f = br.method(lr, "ForceRebuildLayoutImmediate", 1); if (f && settings_dirty_) br.invoke(f, 0, {content}); }
     settings_dirty_ = false; settings_made_ = true;
