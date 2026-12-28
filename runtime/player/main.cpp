@@ -59,6 +59,23 @@ bool g_discord_on = true;
 // Graphics rows on the game's Settings page: values live in settings/graphics.json (next to launcher.json) and apply the next time the game starts.
 struct GfxChoice { double render = 2.0; std::string aa = "off"; int fps = 60; bool wide = false; };
 static GfxChoice g_gfx_now, g_gfx_start;
+static std::atomic<bool> g_window_fs{false};   // the window is full screen right now (set by the window code; the Window mode row shows it)
+// Ads and purchases ("give" = instant, "ask", "off" = offline) live in launcher.json with the launcher; they apply the next time the game starts.
+static std::string g_ads_now = "ask", g_pur_now = "ask", g_ads_start = "ask", g_pur_start = "ask";
+static std::string shared_offer(const std::string& file, const char* key, const std::string& fallback) {
+    if (file.empty()) return fallback; try { std::ifstream in(std::filesystem::u8path(file)); nlohmann::json j = nlohmann::json::parse(in, nullptr, false); if (j.is_object() && j.contains(key) && j[key].is_string()) { const std::string v = j[key].get<std::string>(); if (v == "give" || v == "ask" || v == "off") return v; } } catch (...) {} return fallback; }
+static std::string offer_name(gru::Offer o) { return o == gru::Offer::Give ? "give" : o == gru::Offer::Off ? "off" : "ask"; }
+static std::string offer_text(const std::string& v) { return v == "give" ? "INSTANT" : v == "off" ? "OFFLINE" : "ASK"; }
+static std::string next_offer(const std::string& v) { return v == "give" ? "ask" : v == "ask" ? "off" : "give"; }
+static void save_shared_key(const std::string& file, const char* key, const nlohmann::json& value) {
+    if (file.empty()) return; try { nlohmann::json j = nlohmann::json::object(); { std::ifstream in(std::filesystem::u8path(file)); if (in) { nlohmann::json r = nlohmann::json::parse(in, nullptr, false); if (r.is_object()) j = r; } }
+        j[key] = value; std::ofstream out(std::filesystem::u8path(file), std::ios::trunc); out << j.dump(2); } catch (...) {} }
+#ifdef _WIN32
+static void window_fullscreen(bool fs);   // asks the window thread to switch (defined with the window code)
+#else
+static void window_fullscreen(bool fs) { g_window_fs = fs; }
+#endif
+static bool restart_pending() { return g_gfx_now.render != g_gfx_start.render || g_gfx_now.aa != g_gfx_start.aa || g_gfx_now.fps != g_gfx_start.fps || g_gfx_now.wide != g_gfx_start.wide || g_ads_now != g_ads_start || g_pur_now != g_pur_start; }
 static std::string gfx_file(const Args& a) { return a.launcher_settings.empty() ? std::string() : [&] { const auto u = (std::filesystem::u8path(a.launcher_settings).parent_path() / "graphics.json").u8string(); return std::string(u.begin(), u.end()); }(); }
 static GfxChoice load_gfx_choice(const std::string& file) {
     GfxChoice g; if (file.empty()) return g; try { std::ifstream in(std::filesystem::u8path(file)); nlohmann::json j = nlohmann::json::parse(in, nullptr, false); if (!j.is_object()) return g;
@@ -75,15 +92,20 @@ static std::vector<gru::GameSettingsRow> settings_rows() {
     { gru::GameSettingsRow x{"ANTI-ALIASING: " + upper(g_gfx_now.aa)}; x.has_tick = false; r.push_back(x); }
     { gru::GameSettingsRow x{"FPS CAP: " + (g_gfx_now.fps > 0 ? std::to_string(g_gfx_now.fps) : std::string("NONE"))}; x.has_tick = false; r.push_back(x); }
     r.push_back({"WIDESCREEN PATCHES", false, g_gfx_now.wide});
-    { gru::GameSettingsRow x{"CHANGES APPLY WHEN YOU START THE GAME AGAIN", true, false}; x.hidden = g_gfx_now.render == g_gfx_start.render && g_gfx_now.aa == g_gfx_start.aa && g_gfx_now.fps == g_gfx_start.fps && g_gfx_now.wide == g_gfx_start.wide; r.push_back(x); }
+    r.push_back({"WINDOW", true, false});
+    { gru::GameSettingsRow x{std::string("WINDOW MODE: ") + (g_window_fs ? "FULLSCREEN" : "WINDOWED")}; x.has_tick = false; r.push_back(x); }
+    r.push_back({"GAMEPLAY", true, false});
+    { gru::GameSettingsRow x{"WATCHING AN AD: " + offer_text(g_ads_now)}; x.has_tick = false; r.push_back(x); }
+    { gru::GameSettingsRow x{"BUYING SOMETHING: " + offer_text(g_pur_now)}; x.has_tick = false; r.push_back(x); }
+    { gru::GameSettingsRow x{"CHANGES APPLY WHEN YOU START THE GAME AGAIN", true, false}; x.hidden = !restart_pending(); r.push_back(x); }
     { gru::GameSettingsRow x{"", true, false}; x.spacer = true; r.push_back(x); }
     return r; }
 // When the player closes Settings and a graphics choice is waiting for a restart, the game asks (once for each set of waiting values) whether to restart now.
 static void restart_watch(gru::Session& session, const Args& a) {
     static bool was_open = false; static std::string asked;
     const bool open = session.settings_open();
-    if (was_open && !open && !a.restart_flag.empty() && (g_gfx_now.render != g_gfx_start.render || g_gfx_now.aa != g_gfx_start.aa || g_gfx_now.fps != g_gfx_start.fps || g_gfx_now.wide != g_gfx_start.wide)) {
-        const std::string key = std::to_string(g_gfx_now.render) + g_gfx_now.aa + std::to_string(g_gfx_now.fps) + (g_gfx_now.wide ? "w" : "n");
+    if (was_open && !open && !a.restart_flag.empty() && restart_pending()) {
+        const std::string key = std::to_string(g_gfx_now.render) + g_gfx_now.aa + std::to_string(g_gfx_now.fps) + (g_gfx_now.wide ? "w" : "n") + g_ads_now + g_pur_now;
         if (key != asked) { asked = key; session.restart_prompt(); } }
     was_open = open;
 }
@@ -95,6 +117,11 @@ static bool settings_row_clicked(int row, const Args& a, std::unique_ptr<gru::Di
     if (row == 5) { int k = 0; for (int i = 0; i < 4; i++) if (g_gfx_now.aa == aas[i]) k = i; g_gfx_now.aa = aas[(k + 1) % 4]; save_gfx_key(file, "anti_aliasing", g_gfx_now.aa); std::fprintf(stderr, "[settings] anti-aliasing %s\n", g_gfx_now.aa.c_str()); return true; }
     if (row == 6) { int k = -1; for (int i = 0; i < 4; i++) if (fpss[i] <= g_gfx_now.fps) k = i; g_gfx_now.fps = fpss[(k + 1) % 4]; save_gfx_key(file, "frame_limit", g_gfx_now.fps); std::fprintf(stderr, "[settings] fps cap %d\n", g_gfx_now.fps); return true; }
     if (row == 7) { g_gfx_now.wide = !g_gfx_now.wide; save_gfx_key(file, "widescreen_patches", g_gfx_now.wide); std::fprintf(stderr, "[settings] widescreen patches %s\n", g_gfx_now.wide ? "on" : "off"); return true; }
+    if (row == 9) {
+        const bool fs = !g_window_fs; window_fullscreen(fs);
+        save_gfx_key(file, "window_mode", fs ? "borderless" : "windowed"); std::fprintf(stderr, "[settings] window mode %s\n", fs ? "fullscreen" : "windowed"); return true; }
+    if (row == 11) { g_ads_now = next_offer(g_ads_now); save_shared_key(a.launcher_settings, "ads", g_ads_now); std::fprintf(stderr, "[settings] ads %s\n", g_ads_now.c_str()); return true; }
+    if (row == 12) { g_pur_now = next_offer(g_pur_now); save_shared_key(a.launcher_settings, "purchases", g_pur_now); std::fprintf(stderr, "[settings] purchases %s\n", g_pur_now.c_str()); return true; }
     return false; }
    // the "DISCORD PRESENCE" row on the game's Settings page
 gru_controls::Controls g_controls = gru_controls::defaults();   // the keys and buttons the player chose (settings/controls.json); the defaults when there is no file
@@ -250,11 +277,11 @@ void set_fullscreen(bool fs) {
             if (w > h * g_ratio) { int nw = int(h * g_ratio + 0.5); x += (w - nw) / 2; w = nw; } else { int nh = int(w / g_ratio + 0.5); y += (h - nh) / 2; h = nh; }
             if (g_backdrop) { SetWindowPos(g_backdrop, HWND_TOP, m.left, m.top, m.right - m.left, m.bottom - m.top, SWP_NOACTIVATE | SWP_SHOWWINDOW); }
         }
-        g_fullscreen = true; ShowWindow(g_hwnd, SW_RESTORE);
+        g_fullscreen = true; g_window_fs = true; ShowWindow(g_hwnd, SW_RESTORE);
         SetWindowLongPtrW(g_hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
         SetWindowPos(g_hwnd, HWND_TOP, x, y, w, h, SWP_FRAMECHANGED | SWP_SHOWWINDOW);
     } else {
-        g_fullscreen = false; if (g_backdrop) ShowWindow(g_backdrop, SW_HIDE);
+        g_fullscreen = false; g_window_fs = false; if (g_backdrop) ShowWindow(g_backdrop, SW_HIDE);
         SetWindowLongPtrW(g_hwnd, GWL_STYLE, windowed_style() | WS_VISIBLE);
         if (g_saved_place.length) SetWindowPlacement(g_hwnd, &g_saved_place);
         SetWindowPos(g_hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
@@ -343,12 +370,14 @@ LONG WINAPI first_chance(EXCEPTION_POINTERS* e) {
         e->ExceptionRecord->NumberParameters > 0 ? static_cast<unsigned long long>(e->ExceptionRecord->ExceptionInformation[0]) : 0ull, e->ExceptionRecord->NumberParameters > 1 ? reinterpret_cast<void*>(e->ExceptionRecord->ExceptionInformation[1]) : nullptr);
     std::fflush(stderr); return EXCEPTION_CONTINUE_SEARCH;
 }
+static void window_fullscreen(bool fs) { if (g_hwnd) PostMessageW(g_hwnd, WM_APP + 8, fs ? 1 : 0, 0); }
 LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     auto pos = [&](float& x, float& y) { RECT r; GetClientRect(h, &r); x = float(GET_X_LPARAM(lp)) * g_w / std::max<LONG>(1, r.right); y = float(GET_Y_LPARAM(lp)) * g_h / std::max<LONG>(1, r.bottom); };
     float x, y;
     auto pointer = [] { const int k = g_cursor_kind; return k == 3 ? HCURSOR(nullptr) : LoadCursorW(nullptr, MAKEINTRESOURCEW(k == 1 ? 32649 : k == 2 ? 32650 : 32512)); };   // 3 = hidden   // IDC_HAND, IDC_APPSTARTING, IDC_ARROW
     switch (msg) {
         case WM_SETCURSOR: if (LOWORD(lp) == HTCLIENT) { SetCursor(pointer()); return TRUE; } break;
+        case WM_APP + 8: set_fullscreen(wp != 0); return 0;
         case WM_APP + 7: { POINT pt; RECT cr; if (GetCursorPos(&pt) && ScreenToClient(h, &pt) && GetClientRect(h, &cr) && PtInRect(&cr, pt)) SetCursor(pointer()); return 0; }   // the main loop changed the pointer: apply it now, not at the next mouse move
         // A real mouse: the game gets hover, button and wheel events as a mouse (kinds 200..203), not as a finger.
         case WM_LBUTTONDOWN: SetCapture(h); g_mouse_down = true; pos(x, y); push(201, x, y); return 0;
@@ -496,7 +525,7 @@ int main(int argc, char** argv) {
         if (!session.start(a.opt, err)) { std::fprintf(stderr, "could not start the game: %s\n", err.c_str()); g_failed = true; g_quit = true; return; }
         session.on_restart = [&a] { if (a.restart_flag.empty()) return; if (FILE* f = std::fopen(a.restart_flag.c_str(), "wb")) { std::fputs("restart", f); std::fclose(f); std::fprintf(stderr, "[settings] restart asked: the launcher starts the game again\n"); } };
         session.on_restart = [&a] { if (a.restart_flag.empty()) return; if (FILE* f = std::fopen(a.restart_flag.c_str(), "wb")) { std::fputs("restart", f); std::fclose(f); std::fprintf(stderr, "[settings] restart asked: the launcher starts the game again\n"); } };
-    g_discord_on = shared_discord_setting(a.launcher_settings, true); g_gfx_now = g_gfx_start = load_gfx_choice(gfx_file(a)); std::unique_ptr<gru::Discord> discord; if (a.discord && g_discord_on) discord = std::make_unique<gru::Discord>(a.discord_id);   // Show what I'm playing on Discord; ends (and takes the presence down) with the window
+    g_discord_on = shared_discord_setting(a.launcher_settings, true); g_ads_now = g_ads_start = shared_offer(a.launcher_settings, "ads", offer_name(gru::g_offers.ads)); g_pur_now = g_pur_start = shared_offer(a.launcher_settings, "purchases", offer_name(gru::g_offers.purchases)); g_gfx_now = g_gfx_start = load_gfx_choice(gfx_file(a)); std::unique_ptr<gru::Discord> discord; if (a.discord && g_discord_on) discord = std::make_unique<gru::Discord>(a.discord_id);   // Show what I'm playing on Discord; ends (and takes the presence down) with the window
         session.set_fatal_error_callback([](const std::string& message) {
 #ifdef _WIN32
             static std::string last; if (message == last || g_quit) return; last = message;   // the same error again is only logged
@@ -621,7 +650,7 @@ int main(int argc, char** argv) {
     gru::overlay::set_render_scale(std::min(std::max(a.render_scale, 1.0f), 4.0f));
     gru::Session session; std::string err;
     if (!session.start(a.opt, err)) { std::fprintf(stderr, "could not start the game: %s\n", err.c_str()); return 1; }
-    g_discord_on = shared_discord_setting(a.launcher_settings, true); g_gfx_now = g_gfx_start = load_gfx_choice(gfx_file(a)); std::unique_ptr<gru::Discord> discord; if (a.discord && g_discord_on) discord = std::make_unique<gru::Discord>(a.discord_id);   // for tests with a stand-in Discord
+    g_discord_on = shared_discord_setting(a.launcher_settings, true); g_ads_now = g_ads_start = shared_offer(a.launcher_settings, "ads", offer_name(gru::g_offers.ads)); g_pur_now = g_pur_start = shared_offer(a.launcher_settings, "purchases", offer_name(gru::g_offers.purchases)); g_gfx_now = g_gfx_start = load_gfx_choice(gfx_file(a)); std::unique_ptr<gru::Discord> discord; if (a.discord && g_discord_on) discord = std::make_unique<gru::Discord>(a.discord_id);   // for tests with a stand-in Discord
     auto next = Clock::now();
     if (const char* wd = std::getenv("GRU_WATCHDOG")) { const int secs = std::max(1, std::atoi(wd)); std::thread([&session, secs] { for (;;) { std::this_thread::sleep_for(std::chrono::seconds(secs)); session.machine().request_dump(); } }).detach(); }   // development aid: every N seconds, say where each guest thread is
     int presents = 0;   // development aids: save frames as PPM files and tap the screen
