@@ -92,8 +92,7 @@ static std::vector<gru::GameSettingsRow> settings_rows() {
     { gru::GameSettingsRow x{"ANTI-ALIASING: " + upper(g_gfx_now.aa)}; x.has_tick = false; r.push_back(x); }
     { gru::GameSettingsRow x{"FPS CAP: " + (g_gfx_now.fps > 0 ? std::to_string(g_gfx_now.fps) : std::string("NONE"))}; x.has_tick = false; r.push_back(x); }
     r.push_back({"WIDESCREEN PATCHES", false, g_gfx_now.wide});
-    r.push_back({"WINDOW", true, false});
-    { gru::GameSettingsRow x{std::string("WINDOW MODE: ") + (g_window_fs ? "FULLSCREEN" : "WINDOWED")}; x.has_tick = false; r.push_back(x); }
+    { gru::GameSettingsRow x{std::string("FULLSCREEN: ") + (g_window_fs ? "BORDERLESS" : "OFF")}; x.has_tick = false; r.push_back(x); }
     r.push_back({"GAMEPLAY", true, false});
     { gru::GameSettingsRow x{"WATCHING AN AD: " + offer_text(g_ads_now)}; x.has_tick = false; r.push_back(x); }
     { gru::GameSettingsRow x{"BUYING SOMETHING: " + offer_text(g_pur_now)}; x.has_tick = false; r.push_back(x); }
@@ -117,11 +116,11 @@ static bool settings_row_clicked(int row, const Args& a, std::unique_ptr<gru::Di
     if (row == 5) { int k = 0; for (int i = 0; i < 4; i++) if (g_gfx_now.aa == aas[i]) k = i; g_gfx_now.aa = aas[(k + 1) % 4]; save_gfx_key(file, "anti_aliasing", g_gfx_now.aa); std::fprintf(stderr, "[settings] anti-aliasing %s\n", g_gfx_now.aa.c_str()); return true; }
     if (row == 6) { int k = -1; for (int i = 0; i < 4; i++) if (fpss[i] <= g_gfx_now.fps) k = i; g_gfx_now.fps = fpss[(k + 1) % 4]; save_gfx_key(file, "frame_limit", g_gfx_now.fps); std::fprintf(stderr, "[settings] fps cap %d\n", g_gfx_now.fps); return true; }
     if (row == 7) { g_gfx_now.wide = !g_gfx_now.wide; save_gfx_key(file, "widescreen_patches", g_gfx_now.wide); std::fprintf(stderr, "[settings] widescreen patches %s\n", g_gfx_now.wide ? "on" : "off"); return true; }
-    if (row == 9) {
+    if (row == 8) {
         const bool fs = !g_window_fs; window_fullscreen(fs);
-        save_gfx_key(file, "window_mode", fs ? "borderless" : "windowed"); std::fprintf(stderr, "[settings] window mode %s\n", fs ? "fullscreen" : "windowed"); return true; }
-    if (row == 11) { g_ads_now = next_offer(g_ads_now); save_shared_key(a.launcher_settings, "ads", g_ads_now); std::fprintf(stderr, "[settings] ads %s\n", g_ads_now.c_str()); return true; }
-    if (row == 12) { g_pur_now = next_offer(g_pur_now); save_shared_key(a.launcher_settings, "purchases", g_pur_now); std::fprintf(stderr, "[settings] purchases %s\n", g_pur_now.c_str()); return true; }
+        save_gfx_key(file, "window_mode", fs ? "borderless" : "windowed"); std::fprintf(stderr, "[settings] fullscreen %s\n", fs ? "borderless" : "off"); return true; }
+    if (row == 10) { g_ads_now = next_offer(g_ads_now); save_shared_key(a.launcher_settings, "ads", g_ads_now); std::fprintf(stderr, "[settings] ads %s\n", g_ads_now.c_str()); return true; }
+    if (row == 11) { g_pur_now = next_offer(g_pur_now); save_shared_key(a.launcher_settings, "purchases", g_pur_now); std::fprintf(stderr, "[settings] purchases %s\n", g_pur_now.c_str()); return true; }
     return false; }
    // the "DISCORD PRESENCE" row on the game's Settings page
 gru_controls::Controls g_controls = gru_controls::defaults();   // the keys and buttons the player chose (settings/controls.json); the defaults when there is no file
