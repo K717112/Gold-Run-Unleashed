@@ -86,14 +86,15 @@ static void save_gfx_key(const std::string& file, const char* key, const nlohman
 static std::string render_text(double r) { char b[16]; std::snprintf(b, sizeof b, r == int(r) ? "%.0fX" : "%.1fX", r); return b; }
 static std::string upper(std::string s) { for (auto& c : s) c = char(std::toupper((unsigned char)c)); return s; }
 static std::vector<gru::GameSettingsRow> settings_rows() {
-    std::vector<gru::GameSettingsRow> r; r.push_back({"AUDIO", true, false, true}); r.push_back({"GENERAL", true, false}); r.push_back({"DISCORD PRESENCE", false, g_discord_on});
+    std::vector<gru::GameSettingsRow> r; r.push_back({"AUDIO", true, false, true});
     r.push_back({"GRAPHICS", true, false});
     { gru::GameSettingsRow x{"RENDER QUALITY: " + render_text(g_gfx_now.render)}; x.has_tick = false; r.push_back(x); }
     { gru::GameSettingsRow x{"ANTI-ALIASING: " + upper(g_gfx_now.aa)}; x.has_tick = false; r.push_back(x); }
     { gru::GameSettingsRow x{"FPS CAP: " + (g_gfx_now.fps > 0 ? std::to_string(g_gfx_now.fps) : std::string("NONE"))}; x.has_tick = false; r.push_back(x); }
     r.push_back({"WIDESCREEN PATCHES", false, g_gfx_now.wide});
     { gru::GameSettingsRow x{std::string("FULLSCREEN: ") + (g_window_fs ? "BORDERLESS" : "OFF")}; x.has_tick = false; r.push_back(x); }
-    r.push_back({"GAMEPLAY", true, false});
+    r.push_back({"GENERAL", true, false});
+    r.push_back({"DISCORD PRESENCE", false, g_discord_on});
     { gru::GameSettingsRow x{"WATCHING AN AD: " + offer_text(g_ads_now)}; x.has_tick = false; r.push_back(x); }
     { gru::GameSettingsRow x{"BUYING SOMETHING: " + offer_text(g_pur_now)}; x.has_tick = false; r.push_back(x); }
     { gru::GameSettingsRow x{"CHANGES APPLY WHEN YOU START THE GAME AGAIN", true, false}; x.hidden = !restart_pending(); r.push_back(x); }
@@ -111,16 +112,16 @@ static void restart_watch(gru::Session& session, const Args& a) {
 // A click on one of our rows: true when it was ours.
 static bool settings_row_clicked(int row, const Args& a, std::unique_ptr<gru::Discord>& discord) {
     static const double renders[] = {1.0, 1.5, 2.0, 3.0}; static const char* aas[] = {"off", "lite", "fxaa", "smaa"}; static const int fpss[] = {30, 60, 90, 120}; const std::string file = gfx_file(a);
-    if (row == 2) { g_discord_on = !g_discord_on; save_shared_discord_setting(a.launcher_settings, g_discord_on); if (!g_discord_on) discord.reset(); else if (a.discord && !discord) discord = std::make_unique<gru::Discord>(a.discord_id); std::fprintf(stderr, "[settings] discord presence %s\n", g_discord_on ? "on" : "off"); return true; }
-    if (row == 4) { int k = 0; for (int i = 0; i < 4; i++) if (renders[i] <= g_gfx_now.render + 0.01) k = i; g_gfx_now.render = renders[(k + 1) % 4]; save_gfx_key(file, "render_scale", g_gfx_now.render); std::fprintf(stderr, "[settings] render quality %s\n", render_text(g_gfx_now.render).c_str()); return true; }
-    if (row == 5) { int k = 0; for (int i = 0; i < 4; i++) if (g_gfx_now.aa == aas[i]) k = i; g_gfx_now.aa = aas[(k + 1) % 4]; save_gfx_key(file, "anti_aliasing", g_gfx_now.aa); std::fprintf(stderr, "[settings] anti-aliasing %s\n", g_gfx_now.aa.c_str()); return true; }
-    if (row == 6) { int k = -1; for (int i = 0; i < 4; i++) if (fpss[i] <= g_gfx_now.fps) k = i; g_gfx_now.fps = fpss[(k + 1) % 4]; save_gfx_key(file, "frame_limit", g_gfx_now.fps); std::fprintf(stderr, "[settings] fps cap %d\n", g_gfx_now.fps); return true; }
-    if (row == 7) { g_gfx_now.wide = !g_gfx_now.wide; save_gfx_key(file, "widescreen_patches", g_gfx_now.wide); std::fprintf(stderr, "[settings] widescreen patches %s\n", g_gfx_now.wide ? "on" : "off"); return true; }
-    if (row == 8) {
+    if (row == 8) { g_discord_on = !g_discord_on; save_shared_discord_setting(a.launcher_settings, g_discord_on); if (!g_discord_on) discord.reset(); else if (a.discord && !discord) discord = std::make_unique<gru::Discord>(a.discord_id); std::fprintf(stderr, "[settings] discord presence %s\n", g_discord_on ? "on" : "off"); return true; }
+    if (row == 2) { int k = 0; for (int i = 0; i < 4; i++) if (renders[i] <= g_gfx_now.render + 0.01) k = i; g_gfx_now.render = renders[(k + 1) % 4]; save_gfx_key(file, "render_scale", g_gfx_now.render); std::fprintf(stderr, "[settings] render quality %s\n", render_text(g_gfx_now.render).c_str()); return true; }
+    if (row == 3) { int k = 0; for (int i = 0; i < 4; i++) if (g_gfx_now.aa == aas[i]) k = i; g_gfx_now.aa = aas[(k + 1) % 4]; save_gfx_key(file, "anti_aliasing", g_gfx_now.aa); std::fprintf(stderr, "[settings] anti-aliasing %s\n", g_gfx_now.aa.c_str()); return true; }
+    if (row == 4) { int k = -1; for (int i = 0; i < 4; i++) if (fpss[i] <= g_gfx_now.fps) k = i; g_gfx_now.fps = fpss[(k + 1) % 4]; save_gfx_key(file, "frame_limit", g_gfx_now.fps); std::fprintf(stderr, "[settings] fps cap %d\n", g_gfx_now.fps); return true; }
+    if (row == 5) { g_gfx_now.wide = !g_gfx_now.wide; save_gfx_key(file, "widescreen_patches", g_gfx_now.wide); std::fprintf(stderr, "[settings] widescreen patches %s\n", g_gfx_now.wide ? "on" : "off"); return true; }
+    if (row == 6) {
         const bool fs = !g_window_fs; window_fullscreen(fs);
         save_gfx_key(file, "window_mode", fs ? "borderless" : "windowed"); std::fprintf(stderr, "[settings] fullscreen %s\n", fs ? "borderless" : "off"); return true; }
-    if (row == 10) { g_ads_now = next_offer(g_ads_now); save_shared_key(a.launcher_settings, "ads", g_ads_now); std::fprintf(stderr, "[settings] ads %s\n", g_ads_now.c_str()); return true; }
-    if (row == 11) { g_pur_now = next_offer(g_pur_now); save_shared_key(a.launcher_settings, "purchases", g_pur_now); std::fprintf(stderr, "[settings] purchases %s\n", g_pur_now.c_str()); return true; }
+    if (row == 9) { g_ads_now = next_offer(g_ads_now); save_shared_key(a.launcher_settings, "ads", g_ads_now); std::fprintf(stderr, "[settings] ads %s\n", g_ads_now.c_str()); return true; }
+    if (row == 10) { g_pur_now = next_offer(g_pur_now); save_shared_key(a.launcher_settings, "purchases", g_pur_now); std::fprintf(stderr, "[settings] purchases %s\n", g_pur_now.c_str()); return true; }
     return false; }
    // the "DISCORD PRESENCE" row on the game's Settings page
 gru_controls::Controls g_controls = gru_controls::defaults();   // the keys and buttons the player chose (settings/controls.json); the defaults when there is no file
