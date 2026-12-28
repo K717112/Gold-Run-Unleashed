@@ -1044,14 +1044,20 @@ int Session::settings_focused_row() {
 }
 // Keeps the focused settings row inside the scroll view (the game only does this for its own rows).
 void Session::settings_scroll_to_focus() {
-    const int row = settings_focused_row(); if (row < 0 || row >= int(settings_nodes_.size()) || !settings_nodes_[row]) return;
+    if (settings_chain_.empty()) return;
     Il2cppBridge br(*machine_); auto& mem = machine_->mem(); if (!patch_buf_) return;
-    const uint64_t node_rect = mem.read<uint64_t>(settings_nodes_[row] + 0x60); if (!node_rect) return;
+    uint64_t graph = br.call_static("Outfit7.Input", "ControllerNavigationGraph", "get_ActiveModal"); if (!graph) graph = br.call_static("Outfit7.Input", "ControllerNavigationGraph", "get_ActiveState");
+    const uint64_t cur = graph ? br.field_object(graph, "CurrentNode") : 0; if (!cur) return;
+    size_t at = settings_chain_.size(); for (size_t i = 0; i < settings_chain_.size(); i++) if (settings_chain_[i] == cur) at = i;
+    if (at == settings_chain_.size()) return;
+    const bool top = at == 0;   // the first row sits under the AUDIO header, which cannot be focused: show the list from its very top
+    const uint64_t node_rect = mem.read<uint64_t>(cur + 0x60); if (!node_rect && !top) return;
     uint64_t obj = br.klass("UnityEngine", "Object"), k = br.klass("UnityEngine.UI", "ScrollRect"); uint64_t find = obj ? br.method(obj, "FindObjectsOfType", 2) : 0; if (!find || !k) return;
     uint64_t arr = br.invoke(find, 0, {br.type_object(k), 0}); const int n = arr ? mem.read<int32_t>(arr + 0x18) : 0;
     for (int j = 0; j < n && j < 40; j++) { const uint64_t c = mem.read<uint64_t>(arr + 0x20 + 8 * j); if (!c) continue;
         const uint64_t content = br.field_object(c, "m_Content"), vp = br.field_object(c, "m_Viewport"); if (!content || !vp) continue;
         float rr[4], cr[4], vr[4]; const char* why = "";
+        if (top) { const uint64_t b = br.call_method(c, "get_verticalNormalizedPosition"), q = b ? br.unbox(b) : 0; if (q && mem.read<float>(q) < 0.999f) { mem.write<float>(patch_buf_, 1.f); br.call_method(c, "set_verticalNormalizedPosition", {patch_buf_}); } return; }
         if (!project_rect(br, *machine_, node_rect, 0, rr, &why) || !project_rect(br, *machine_, content, 0, cr, &why) || !project_rect(br, *machine_, vp, 0, vr, &why)) continue;
         if (rr[1] < cr[1] - 0.001f || rr[3] > cr[3] + 0.001f) continue;
         float vbot = vr[3];   // the credits footer is drawn over the bottom of the scroll view
