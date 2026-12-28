@@ -891,7 +891,7 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
         std::string name; if (nm) { const int n = mem.read<int32_t>(nm + 0x10); for (int k = 0; k < n && k < 12; k++) name += char(mem.read<uint16_t>(nm + 0x14 + 2 * k)); }
         if (name.rfind("GRU_row_", 0) == 0) continue;
         cell = c; cell_t = ct; wrap_t = wt2; content = wt2 ? br.call_method(wt2, "get_parent") : 0; break; }
-    if (!any) { settings_made_ = false; follow_orig_ = follow_ours_ = 0; return; }
+    if (!any) { settings_made_ = false; follow_orig_ = 0; follow_ours_.clear(); return; }
     if (!cell || !content) return;
     auto str = [&](uint64_t v) { std::string out; if (!v) return out; const int n = mem.read<int32_t>(v + 0x10); for (int i = 0; i < n && i < 80; i++) { const uint16_t c = mem.read<uint16_t>(v + 0x14 + 2 * i); out += c < 128 ? char(c) : '?'; } return out; };
     if (!patch_buf_) patch_buf_ = machine_->alloc(64);
@@ -917,7 +917,7 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
         if (!mine[i]) {   // not there yet: a copy of the first checkmark row, put last in the list
             const uint64_t wrapper_go = br.call_method(wrap_t, "get_gameObject"); const uint64_t copy = wrapper_go ? br.invoke(inst, 0, {wrapper_go}) : 0; const uint64_t ct = copy ? br.call_method(copy, "get_transform") : 0; if (!ct) return;
             mem.write<uint64_t>(idx + 8, 0); mem.write<uint8_t>(idx + 16, 0);   // SetParent(parent, worldPositionStays = false)
-            uint64_t sp[2] = {content, idx + 16}; br.call_method(ct, "SetParent", {sp[0], sp[1]}); br.call_method(ct, "SetAsLastSibling");
+            uint64_t sp[2] = {content, idx + 16}; br.call_method(ct, "SetParent", {sp[0], sp[1]}); br.call_method(ct, rows[i].first ? "SetAsFirstSibling" : "SetAsLastSibling");
             const uint64_t cgo = br.call_method(ct, "get_gameObject"); if (cgo) br.call_method(cgo, "set_name", {make_string("GRU_row_" + std::to_string(i))});
             {   // the game's own button script wants an action and stops the game when it has none: our copy goes without it
                 const uint64_t bt = find_child(ct, "CheckmarkCell(Clone)"), bgo = bt ? br.call_method(bt, "get_gameObject") : 0;
@@ -943,7 +943,7 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
                     for (const char* n : v2b) { const uint64_t g = br.call_method(a, (std::string("get_") + n).c_str()), q = g ? br.unbox(g) : 0, h = br.call_method(b, (std::string("get_") + n).c_str()), r = h ? br.unbox(h) : 0; if (q && r && std::memcmp(mem.ptr(q, 8), mem.ptr(r, 8), 8) != 0) { std::memcpy(mem.ptr(idx + 32, 8), mem.ptr(q, 8), 8); br.call_method(b, (std::string("set_") + n).c_str(), {idx + 32}); settings_dirty_ = true; } }
                     { const uint64_t g = br.call_method(a, "get_localScale"), q = g ? br.unbox(g) : 0, h = br.call_method(b, "get_localScale"), r = h ? br.unbox(h) : 0; if (q && r && std::memcmp(mem.ptr(q, 12), mem.ptr(r, 12), 12) != 0) { std::memcpy(mem.ptr(idx + 32, 12), mem.ptr(q, 12), 12); br.call_method(b, "set_localScale", {idx + 32}); settings_dirty_ = true; } }
                     const int na = count(a), nb = count(b); for (int k = 0; k < na && k < nb && depth < 6; k++) { mem.write<int32_t>(idx, k); const uint64_t ca = br.call_method(a, "GetChild", {idx}); mem.write<int32_t>(idx, k); const uint64_t cb = br.call_method(b, "GetChild", {idx}); mirror(ca, cb, depth + 1); } };
-                mirror(find_child(wrap_t, "CheckmarkCell(Clone)"), find_child(wt, "CheckmarkCell(Clone)"), 0); follow_orig_ = find_child(wrap_t, "CheckmarkCell(Clone)"); follow_ours_ = find_child(wt, "CheckmarkCell(Clone)"); }
+                mirror(find_child(wrap_t, "CheckmarkCell(Clone)"), find_child(wt, "CheckmarkCell(Clone)"), 0); follow_orig_ = find_child(wrap_t, "CheckmarkCell(Clone)"); if (i == 0) follow_ours_.clear(); follow_ours_.push_back(find_child(wt, "CheckmarkCell(Clone)")); }
             // the title text: the game styles its own rows' text when it builds them (size, margins), so ours takes the first row's
             const uint64_t ot = find_child(wrap_t, "CheckmarkCell(Clone)/txt_title"), nt = find_child(wt, "CheckmarkCell(Clone)/txt_title");
             const uint64_t ogo = ot ? br.call_method(ot, "get_gameObject") : 0, ngo = nt ? br.call_method(nt, "get_gameObject") : 0;
@@ -964,10 +964,10 @@ void Session::game_settings_tick(const std::vector<GameSettingsRow>& rows) {
 }
 // Every frame while the page is open: our row's inner scale follows the game's row, so the pop-in animation looks the same on ours instead of jumping every tenth frame.
 void Session::game_settings_follow() {
-    if (!follow_orig_ || !follow_ours_ || !machine_) return;
+    if (!follow_orig_ || follow_ours_.empty() || !machine_) return;
     Il2cppBridge br(*machine_); auto& mem = machine_->mem();
     const uint64_t g = br.call_method(follow_orig_, "get_localScale"), q = g ? br.unbox(g) : 0; if (!q || !patch_buf_) return;
-    std::memcpy(mem.ptr(patch_buf_ + 32, 12), mem.ptr(q, 12), 12); br.call_method(follow_ours_, "set_localScale", {patch_buf_ + 32});
+    std::memcpy(mem.ptr(patch_buf_ + 32, 12), mem.ptr(q, 12), 12); for (uint64_t o : follow_ours_) if (o) br.call_method(o, "set_localScale", {patch_buf_ + 32});
 }
 int Session::game_settings_click(float nx, float ny) const {
     for (size_t i = 0; i < settings_rects_.size(); i++) { const auto& r = settings_rects_[i]; if (r[2] > r[0] && nx >= r[0] && nx <= r[2] && ny >= r[1] && ny <= r[3]) return int(i); }

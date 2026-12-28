@@ -14,7 +14,7 @@
 #include <vector>
 
 namespace gru {
-struct GameSettingsRow { std::string title; bool header = false; bool checked = false; };
+struct GameSettingsRow { std::string title; bool header = false; bool checked = false; bool first = false; };
 
 struct SessionOptions {
     std::string lib_dir;    // folder with libil2cpp.so, libmain.so, libunity.so (extracted from the player's APK)
@@ -112,7 +112,7 @@ private:
     std::unique_ptr<Jvm> jvm_;
     void outline_off();
     bool outline_update(uint64_t tr, uint64_t g);
-    std::vector<std::array<float, 4>> hover_rects_, settings_rects_; bool settings_made_ = false, settings_dirty_ = false; uint64_t follow_orig_ = 0, follow_ours_ = 0;
+    std::vector<std::array<float, 4>> hover_rects_, settings_rects_; bool settings_made_ = false, settings_dirty_ = false; uint64_t follow_orig_ = 0; std::vector<uint64_t> follow_ours_;
     int esc_recent_ = 0;   // frames since Esc was pressed outside a run (the exit dialog may be open)
     int quit_in_ = 0;   // frames until the window is closed after the exit dialog's Yes
     int hl_node_ = 0;   // instance id of the focused node, so the same item is never re-applied
