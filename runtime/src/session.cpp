@@ -998,6 +998,9 @@ void Session::game_settings_follow(bool advance) {
         static uint64_t names[4] = {machine_->alloc_cstr("Normal"), machine_->alloc_cstr("Highlighted"), machine_->alloc_cstr("Pressed"), machine_->alloc_cstr("Disabled")};
         auto str = [&](int k) { return br.call_raw("il2cpp_string_new", {names[k]}); };
         if (an && (settings_pop_step_ == 0 || settings_pop_step_ == 5)) { for (int k = 0; k < 4; k++) br.call_method(an, "ResetTrigger", {str(k)}); br.call_method(an, "SetTrigger", {str(settings_pop_step_ == 0 ? 2 : 0)}); }
+        if (advance && (settings_pop_step_ == 0 || settings_pop_step_ == 5)) {   // the game's own button sounds, taken from its first row: one when pressed, one when let go
+            const uint64_t ogo = br.call_method(follow_orig_, "get_gameObject"), bcls = br.klass("Outfit7.UI", "GameActionButton"), btn = (ogo && bcls) ? br.call_method(ogo, "GetComponent", {br.type_object(bcls)}) : 0;
+            const uint64_t ev = btn ? br.field_object(btn, settings_pop_step_ == 0 ? "AudioEventDown" : "AudioEventUp") : 0; if (ev) br.call_method(ev, "Play"); }
         if (advance && ++settings_pop_step_ > 8) settings_pop_row_ = -1; }
 }
 void Session::game_settings_pop(int row) { settings_pop_row_ = row; settings_pop_step_ = 0; }
