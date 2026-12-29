@@ -70,3 +70,7 @@ Three workflows build the launcher and player into a portable zip and an install
 | `stable` | by hand, with a version number | `v1.0.1` | the latest GitHub release, with the update log from `packaging/update-log.md` (edit that first) | The notes always open with the game version the launcher accepts, read from `launcher/core/installer.cpp`, so change it there when supporting a new game build.
 
 Local builds pass `-DGRU_VERSION=dev` implicitly and never offer updates. To try the updater, build with `-DGRU_VERSION=v0.0.1-nightly.20000101000000`.
+
+## Experiments
+
+`GRU_FPS_EXPERIMENT=<number>` (environment variable, any value) makes the player ask the game for that frame rate, even above the 120 the launcher offers. Set it in a console and start the launcher from there. It exists to find out why the game's clock misbehaved above 120 FPS; with debug mode on, `[time]` lines show the game's clock against real time.
