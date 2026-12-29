@@ -698,7 +698,7 @@ int main(int argc, char** argv) {
             if (hidden_at >= 0) { if (frames - hidden_at < 600 ? frames % 2 == 0 : frames % 20 == 0) session.quality(true); if (frames - hidden_at >= 45) gru::g_ui_settled = true; }
             if (hidden_at >= 0 && frames % 20 == 0) session.frame_rate(a.fps);   // the game sets its own limit (60) and may do so again
             if (hidden_at >= 0) session.safer_area_kick();   // the game checks its screen layout on a slow timer here, so new screens would start small for a couple of seconds
-            static const bool probe = std::getenv("GRU_PROBE") != nullptr;
+            static const bool probe = std::getenv("GRU_PROBE") != nullptr || std::getenv("GRU_FPS_EXPERIMENT") != nullptr;   // the experiment also logs the game's clock once a second
             if (a.debug && !probe && frames % 300 == 0 && gru::g_content_seen) session.time_probe();   // debug mode: the game's own clock against real time (slow motion shows here)
             if (probe && frames % 60 == 0 && gru::g_content_seen) { session.time_probe(); if (frames % 180 == 0) session.canvas_probe(); }
             { const auto f0 = Clock::now(); session.highlight_tick(); session.frame(); const auto f1 = Clock::now();
