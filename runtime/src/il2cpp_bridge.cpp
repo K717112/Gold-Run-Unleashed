@@ -93,13 +93,16 @@ uint64_t Il2cppBridge::invoke(uint64_t me, uint64_t instance, const std::vector<
 std::string Il2cppBridge::class_name(uint64_t o) { return o ? name_of(call("il2cpp_object_get_class", {o})) : ""; }
 uint64_t Il2cppBridge::unbox(uint64_t b) { return b ? call("il2cpp_object_unbox", {b}) : 0; }
 
+// Asking an object that the game destroyed a moment ago whether it is active makes the engine throw. We scan lists of objects that can change under us, so this is expected and the caller treats it as "not active": say nothing. Any other managed exception is still reported.
+static bool quiet_exception(const std::string& name) { return name == "get_isActiveAndEnabled" || name == "get_activeInHierarchy" || name == "get_activeSelf"; }
+
 uint64_t Il2cppBridge::call_method(uint64_t o, const std::string& name, const std::vector<uint64_t>& args, bool* found) {
     uint64_t k = o ? call("il2cpp_object_get_class", {o}) : 0; uint64_t me = k ? method(k, name, int(args.size())) : 0; if (found) *found = me != 0; if (!me) return 0;
-    uint64_t exc = 0; uint64_t r = invoke(me, o, args, &exc); if (exc) std::fprintf(stderr, "[il2cpp] %s threw a managed exception\n", name.c_str()); return r;
+    uint64_t exc = 0; uint64_t r = invoke(me, o, args, &exc); if (exc && !quiet_exception(name)) std::fprintf(stderr, "[il2cpp] %s threw a managed exception\n", name.c_str()); return r;
 }
 uint64_t Il2cppBridge::call_static(const std::string& ns, const std::string& cls, const std::string& name, const std::vector<uint64_t>& args) {
     uint64_t k = klass(ns, cls); uint64_t me = k ? method(k, name, int(args.size())) : 0; if (!me) return 0; uint64_t exc = 0; uint64_t r = invoke(me, 0, args, &exc);
-    if (exc) std::fprintf(stderr, "[il2cpp] %s threw a managed exception\n", name.c_str()); return r;
+    if (exc && !quiet_exception(name)) std::fprintf(stderr, "[il2cpp] %s threw a managed exception\n", name.c_str()); return r;
 }
 
 uint64_t Il2cppBridge::field_object(uint64_t o, const char* name) {
