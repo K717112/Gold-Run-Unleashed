@@ -50,11 +50,16 @@ struct Args {
 };
 
 // The in-game Settings page shares "Discord presence" with the launcher through launcher.json: read at start, written (only that key) when it is changed in the game.
+// Settings files are shared with the launcher, which reads them while the game runs: write the whole new file beside it and swap it in, so a reader never sees a half-written or empty file.
+static void write_json_file(const std::string& file, const nlohmann::json& j) {
+    const std::filesystem::path dst = std::filesystem::u8path(file); std::filesystem::path tmp = dst; tmp += ".tmp";
+    { std::ofstream out(tmp, std::ios::trunc | std::ios::binary); out << j.dump(2); if (!out) return; }
+    std::error_code ec; std::filesystem::rename(tmp, dst, ec); if (ec) { std::ofstream out(dst, std::ios::trunc | std::ios::binary); out << j.dump(2); std::filesystem::remove(tmp, ec); } }
 static bool shared_discord_setting(const std::string& file, bool fallback) {
     if (file.empty()) return fallback; try { std::ifstream in(std::filesystem::u8path(file)); if (!in) return fallback; nlohmann::json j = nlohmann::json::parse(in, nullptr, false); if (j.is_object() && j.contains("discord_presence") && j["discord_presence"].is_boolean()) return j["discord_presence"].get<bool>(); } catch (...) {} return fallback; }
 static void save_shared_discord_setting(const std::string& file, bool on) {
     if (file.empty()) return; try { nlohmann::json j = nlohmann::json::object(); { std::ifstream in(std::filesystem::u8path(file)); if (in) { nlohmann::json r = nlohmann::json::parse(in, nullptr, false); if (r.is_object()) j = r; } }
-        j["discord_presence"] = on; std::ofstream out(std::filesystem::u8path(file), std::ios::trunc); out << j.dump(2); } catch (...) {} }
+        j["discord_presence"] = on; write_json_file(file, j); } catch (...) {} }
 bool g_discord_on = true;
 // Graphics rows on the game's Settings page: values live in settings/graphics.json (next to launcher.json) and apply the next time the game starts.
 struct GfxChoice { double render = 2.0; std::string aa = "off"; int fps = 60; bool wide = false; };
@@ -85,7 +90,7 @@ static void load_audio_volumes(const std::string& launcher_settings) {
     const std::string f = audio_file(launcher_settings); if (f.empty()) return; try { std::ifstream in(std::filesystem::u8path(f)); nlohmann::json j = nlohmann::json::parse(in, nullptr, false); if (!j.is_object()) return;
         g_music_vol = std::clamp(j.value("music", 100), 0, 100); g_sfx_vol = std::clamp(j.value("sfx", 100), 0, 100); } catch (...) {} }
 static void save_audio_volumes(const std::string& launcher_settings) {
-    const std::string f = audio_file(launcher_settings); if (f.empty()) return; try { nlohmann::json j = {{"music", g_music_vol}, {"sfx", g_sfx_vol}}; std::ofstream out(std::filesystem::u8path(f), std::ios::trunc); out << j.dump(2); } catch (...) {} }
+    const std::string f = audio_file(launcher_settings); if (f.empty()) return; try { nlohmann::json j = {{"music", g_music_vol}, {"sfx", g_sfx_vol}}; write_json_file(f, j); } catch (...) {} }
 // The launcher's Options tab changes the same file while the game runs: look at it now and then.
 static void audio_follow(const std::string& launcher_settings) {
     static std::filesystem::file_time_type seen{}; static bool first = true; const std::string f = audio_file(launcher_settings); if (f.empty()) return;
@@ -103,7 +108,7 @@ static std::string offer_text(const std::string& v) { return v == "give" ? "INST
 static std::string next_offer(const std::string& v) { return v == "give" ? "ask" : v == "ask" ? "off" : "give"; }
 static void save_shared_key(const std::string& file, const char* key, const nlohmann::json& value) {
     if (file.empty()) return; try { nlohmann::json j = nlohmann::json::object(); { std::ifstream in(std::filesystem::u8path(file)); if (in) { nlohmann::json r = nlohmann::json::parse(in, nullptr, false); if (r.is_object()) j = r; } }
-        j[key] = value; std::ofstream out(std::filesystem::u8path(file), std::ios::trunc); out << j.dump(2); } catch (...) {} }
+        j[key] = value; write_json_file(file, j); } catch (...) {} }
 #ifdef _WIN32
 static void window_fullscreen(bool fs);   // asks the window thread to switch (defined with the window code)
 #else
@@ -116,7 +121,7 @@ static GfxChoice load_gfx_choice(const std::string& file) {
         g.render = std::clamp(j.value("render_scale", g.render), 1.0, 4.0); g.aa = j.value("anti_aliasing", g.aa); g.fps = j.value("frame_limit", g.fps); g.wide = j.value("widescreen_patches", g.wide); } catch (...) {} return g; }
 static void save_gfx_key(const std::string& file, const char* key, const nlohmann::json& value) {
     if (file.empty()) return; try { nlohmann::json j = nlohmann::json::object(); { std::ifstream in(std::filesystem::u8path(file)); if (in) { nlohmann::json r = nlohmann::json::parse(in, nullptr, false); if (r.is_object()) j = r; } }
-        j[key] = value; std::ofstream out(std::filesystem::u8path(file), std::ios::trunc); out << j.dump(2); } catch (...) {} }
+        j[key] = value; write_json_file(file, j); } catch (...) {} }
 static std::string render_text(double r) { char b[16]; std::snprintf(b, sizeof b, r == int(r) ? "%.0fX" : "%.1fX", r); return b; }
 static std::string upper(std::string s) { for (auto& c : s) c = char(std::toupper((unsigned char)c)); return s; }
 static std::vector<gru::GameSettingsRow> settings_rows() {
