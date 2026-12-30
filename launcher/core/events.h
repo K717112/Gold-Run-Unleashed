@@ -13,7 +13,8 @@ const std::vector<Named>& main_events();        // one at a time: they share one
 const std::vector<Named>& track_events();       // Lava Escape and Relic Rush, also one at a time
 const std::vector<Named>& meowathon_editions();
 const std::vector<Named>& road_events();
-const std::vector<Named>& double_ups();         // the daily window in which a main event pays double tokens
+bool double_up_window(const std::string& text, int& from, int& to);   // "HH:MM-HH:MM", minutes of the day: the daily window in which a main event pays double tokens
+std::string double_up_text(int from, int to);
 const std::vector<Named>& side_worlds();        // all the game ever had: any of them can take turns, those it has lost only while an APK that has them is imported
 const std::set<std::string>& default_side_worlds();   // the game's own rotation
 const std::set<std::string>& own_side_worlds();   // those the current game still has

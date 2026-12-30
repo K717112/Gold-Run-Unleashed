@@ -43,7 +43,7 @@ using namespace gru_launcher;
 namespace {
 enum Id { kTabHome = 90, kTabOptions, kTabPatches, kTabEvents, kTabAssets, kTabMods, kTabCreator,
           kInstall = 100, kPlay, kApi, kRatio, kMode, kScale, kRender, kAA, kVsync, kWide, kWidePatches, kFps, kDebug, kDiscord, kPurchases, kAds, kTheme, kAccent, kImportMod, kRemoveMod, kModUp, kModDown, kOpenFolder, kOpenLogs, kInvite, kOpenMods, kOpenDev,
-          kModsEmpty, kModsHint, kStatus, kDetail, kProgress, kModList, kName, kModId, kAuthor, kDescription, kCreate, kCreateResult, kUpdate, kUpdateText, kReloadAssets, kCarnival, kFireworks, kCheckUpdate, kVersion, kPopInstall, kPopLater, kPopIgnore, kPopNotes, kPopTitle, kPopInfo, kAutoUpdate, kChannel, kBackups, kMainEvent, kTrackEvent, kMeowathon, kRoad, kMainDays, kTrackDays, kMeowathonDays, kRoadDays, kMainEnds, kTrackEnds, kMeowathonEnds, kRoadEnds, kRewards, kRestartEvents, kSoccer, kOffer, kOutfits = kOffer + 4, kArena, kDoubleUp, kCity, kQuestItems, kSideMode, kSideEdit, kAssetList, kAddAssets, kRemoveAssets, kAssetNote, kAssetPicks, kSideWorld, kSideWorldEnd = kSideWorld + 20, kDebugMenu, kHeading = 1, kControls, kMusicVol, kSfxVol, kMusicPct, kSfxPct};
+          kModsEmpty, kModsHint, kStatus, kDetail, kProgress, kModList, kName, kModId, kAuthor, kDescription, kCreate, kCreateResult, kUpdate, kUpdateText, kReloadAssets, kCarnival, kFireworks, kCheckUpdate, kVersion, kPopInstall, kPopLater, kPopIgnore, kPopNotes, kPopTitle, kPopInfo, kAutoUpdate, kChannel, kBackups, kMainEvent, kTrackEvent, kMeowathon, kRoad, kMainDays, kTrackDays, kMeowathonDays, kRoadDays, kMainEnds, kTrackEnds, kMeowathonEnds, kRoadEnds, kRewards, kRestartEvents, kSoccer, kOffer, kOutfits = kOffer + 4, kArena, kDoubleUp, kDoubleFrom, kDoubleTo, kCity, kQuestItems, kSideMode, kSideEdit, kAssetList, kAddAssets, kRemoveAssets, kAssetNote, kAssetPicks, kSideWorld, kSideWorldEnd = kSideWorld + 20, kDebugMenu, kHeading = 1, kControls, kMusicVol, kSfxVol, kMusicPct, kSfxPct};
 constexpr UINT WM_ASSETS_PROGRESS = WM_APP + 8, WM_ASSETS_DONE = WM_APP + 9;
 constexpr UINT WM_INSTALL_DONE = WM_APP + 1, WM_INSTALL_PROGRESS = WM_APP + 2, WM_UPDATE_FOUND = WM_APP + 3, WM_UPDATE_PROGRESS = WM_APP + 4, WM_UPDATE_READY = WM_APP + 5, WM_UPDATE_FAILED = WM_APP + 6, WM_UPDATE_CHECKED = WM_APP + 7;
 
@@ -135,7 +135,7 @@ void apply_theme() {
     g_bg_brush = CreateSolidBrush(g_p.bg); g_surface_brush = CreateSolidBrush(g_p.surface);
     SetClassLongPtrW(g_win, GCLP_HBRBACKGROUND, LONG_PTR(g_bg_brush));
     const wchar_t* combo_theme = g_p.dark ? L"DarkMode_CFD" : L"Explorer"; const wchar_t* list_theme = g_p.dark ? L"DarkMode_Explorer" : L"Explorer";
-    for (int id : {kApi, kRatio, kMode, kScale, kRender, kAA, kAds, kPurchases, kTheme, kAccent, kChannel, kMainEvent, kTrackEvent, kMeowathon, kRoad, kDoubleUp, kCity, kQuestItems, kSoccer, kFireworks, kSideMode}) if (HWND c = GetDlgItem(g_win, id)) SetWindowTheme(c, combo_theme, nullptr);
+    for (int id : {kApi, kRatio, kMode, kScale, kRender, kAA, kAds, kPurchases, kTheme, kAccent, kChannel, kMainEvent, kTrackEvent, kMeowathon, kRoad, kCity, kQuestItems, kSoccer, kFireworks, kSideMode}) if (HWND c = GetDlgItem(g_win, id)) SetWindowTheme(c, combo_theme, nullptr);
     for (int id : {kName, kModId, kAuthor, kDescription}) if (HWND c = GetDlgItem(g_win, id)) SetWindowTheme(c, combo_theme, nullptr);
     for (int id : {kAssetList, kAssetPicks}) if (HWND c = GetDlgItem(g_win, id)) SetWindowTheme(c, list_theme, nullptr);
     dark_menus(g_p.dark);
@@ -419,7 +419,11 @@ void read_events() {   // changing an event or how long it lasts starts it from 
     for (auto& f : g_lists) if (const int look = sel(f.id); look != f.at && look >= 0 && look < int(f.list.size())) {   // only when it was changed: the APK of the one in use may be missing for now
         AssetChoices assets = g_assets; if (f.list[size_t(look)].there) { if (look) assets[f.key] = f.list[size_t(look)].id; else assets.erase(f.key); f.at = look; } else show_cities();   // a grey one: back to what it was
         if (assets != g_assets) { g_assets = assets; save_assets_ui(); } }
-    const std::string soccer = chosen(kSoccer, zone_rates()), fireworks = chosen(kFireworks, zone_rates()); const bool carnival = checked(kCarnival); const bool arena = checked(kArena), outfits = checked(kOutfits); const std::string double_up = chosen(kDoubleUp, double_ups());
+    const std::string soccer = chosen(kSoccer, zone_rates()), fireworks = chosen(kFireworks, zone_rates()); const bool carnival = checked(kCarnival); const bool arena = checked(kArena), outfits = checked(kOutfits); std::string double_up; {   // an unfinished window (the end not after the start) is not saved
+        auto minutes = [](int id) { SYSTEMTIME st{}; SendDlgItemMessageW(g_win, id, DTM_GETSYSTEMTIME, 0, LPARAM(&st)); return int(st.wHour) * 60 + int(st.wMinute); };
+        if (checked(kDoubleUp)) { const int f = minutes(kDoubleFrom), t = minutes(kDoubleTo); if (f < t) double_up = double_up_text(f, t); else double_up = g_events.double_up; }
+        for (int id : {kDoubleFrom, kDoubleTo}) EnableWindow(GetDlgItem(g_win, id), checked(kDoubleUp));
+    }
     std::set<std::string> offers; for (size_t i = 0; i < shop_offers().size(); i++) if (checked(kOffer + int(i))) offers.insert(shop_offers()[i].id);
     if (offers != g_events.offers || outfits != g_events.outfits) { g_events.offers = offers; g_events.outfits = outfits; changed = true; }
     if (side != g_events.side_worlds || soccer != g_events.soccer || fireworks != g_events.fireworks || carnival != g_events.carnival_props || arena != g_events.arena || double_up != g_events.double_up) { g_events.double_up = double_up; g_events.side_worlds = side; g_events.soccer = soccer; g_events.fireworks = fireworks; g_events.carnival_props = carnival; g_events.arena = arena; changed = true; }
@@ -684,7 +688,7 @@ void draw_button(const DRAWITEMSTRUCT* d) {
         if (on) { RECT u{r.left + S(10), r.bottom - S(3), r.right - S(10), r.bottom}; HBRUSH b = CreateSolidBrush(g_p.accent); FillRect(dc, &u, b); DeleteObject(b); }
         return;
     }
-    if (id == kVsync || id == kWide || id == kWidePatches || (id >= kOffer && id <= kOutfits) || id == kArena || id == kCarnival || (id >= kSideWorld && id < kSideWorldEnd) || id == kDebug || id == kDebugMenu || id == kDiscord || id == kAutoUpdate) {   // checkbox
+    if (id == kVsync || id == kWide || id == kWidePatches || (id >= kOffer && id <= kOutfits) || id == kArena || id == kCarnival || id == kDoubleUp || (id >= kSideWorld && id < kSideWorldEnd) || id == kDebug || id == kDebugMenu || id == kDiscord || id == kAutoUpdate) {   // checkbox
         FillRect(dc, &r, g_bg_brush); bool on = GetWindowLongPtrW(d->hwndItem, GWLP_USERDATA) != 0;
         int bs = S(16), top = (r.bottom - r.top - bs) / 2; RECT box{r.left, top, r.left + bs, top + bs};
         HBRUSH b = CreateSolidBrush(on ? (off ? g_p.line : g_p.accent) : (hot && !off ? g_p.hot : g_p.surface)); FillRect(dc, &box, b); DeleteObject(b);
@@ -821,7 +825,7 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             else if (id == kImportMod) {
                 wchar_t file[MAX_PATH] = L""; OPENFILENAMEW o{sizeof o}; o.hwndOwner = h; o.lpstrFile = file; o.nMaxFile = MAX_PATH; o.lpstrFilter = L"Mods (*.tompack)\0*.tompack\0"; o.Flags = OFN_FILEMUSTEXIST;
                 if (GetOpenFileNameW(&o)) { std::error_code ec; std::filesystem::copy_file(file, g_layout.mods() / std::filesystem::path(file).filename(), std::filesystem::copy_options::overwrite_existing, ec); refresh_mods(); }
-            } else if (id == kVsync || id == kWide || id == kWidePatches || (id >= kOffer && id <= kOutfits) || id == kArena || id == kCarnival || (id >= kSideWorld && id < kSideWorldEnd) || id == kDebug || id == kDebugMenu || id == kDiscord || id == kAutoUpdate) {
+            } else if (id == kVsync || id == kWide || id == kWidePatches || (id >= kOffer && id <= kOutfits) || id == kArena || id == kCarnival || id == kDoubleUp || (id >= kSideWorld && id < kSideWorldEnd) || id == kDebug || id == kDebugMenu || id == kDiscord || id == kAutoUpdate) {
                 HWND c = GetDlgItem(h, id); SetWindowLongPtrW(c, GWLP_USERDATA, !GetWindowLongPtrW(c, GWLP_USERDATA)); InvalidateRect(c, nullptr, FALSE); read_controls();
             } else if (code == CBN_SELCHANGE) { read_controls(); if (id == kTheme || id == kAccent) apply_theme(); }
             return 0; }
@@ -940,7 +944,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
         label(3, L"", M + 554, ey, cw - 554, r.ends); ey += 32;
     }
     check(3, L"Arena Wipeout", M, ey, 300, kArena, g_events.arena); ey += 32;
-    label(3, L"Double Up", M, ey, 120); combo_named(3, kDoubleUp, M + 124, ey, 220, double_ups(), g_events.double_up); ey += 40;
+    {   // a daily window of time, on the local clock
+    int f = 0, t = 1439; const bool on = double_up_window(g_events.double_up, f, t); check(3, L"Double Up", M, ey, 150, kDoubleUp, on);
+    auto time_pick = [&](int id, int x, int minutes) { HWND p = make(3, L"SysDateTimePick32", L"", WS_TABSTOP | DTS_TIMEFORMAT | DTS_UPDOWN, x, ey, 86, 26, id); SYSTEMTIME st{}; GetLocalTime(&st); st.wHour = WORD(minutes / 60); st.wMinute = WORD(minutes % 60); st.wSecond = 0; st.wMilliseconds = 0; SendMessageW(p, DTM_SETSYSTEMTIME, GDT_VALID, LPARAM(&st)); EnableWindow(p, on); };
+    label(3, L"from", M + 160, ey + 3, 40); time_pick(kDoubleFrom, M + 204, f); label(3, L"to", M + 300, ey + 3, 24); time_pick(kDoubleTo, M + 326, t); ey += 40;
+}
     button(3, L"Customise track rewards...", M + 124, ey, 220, 30, kRewards); button(3, L"Start events again", M + 354, ey, 180, 30, kRestartEvents); ey += 46;
     heading(3, L"WORLDS", M, ey, 300); ey += 26;
     for (const auto& [name, id] : {std::pair(L"City look", kCity), std::pair(L"Quest collectibles", kQuestItems)}) {   // filled once the added versions are read
