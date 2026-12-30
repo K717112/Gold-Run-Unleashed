@@ -949,26 +949,26 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     heading(3, L"EVENTS", M, y, 300); int ey = y + 26; static const wchar_t* rows[] = {L"Main event", L"Track event", L"Meowathon", L"Reward path"};
     for (int i = 0; i < 4; i++) {
         const EventRow& r = kEventRows[i]; const Slot& s = g_events.*r.slot; label(3, rows[i], M, ey, 120); combo_named(3, r.event, M + 124, ey, 220, r.all(), s.event);
-        HWND pick = button(3, L"", M + 354, ey, 34, 26, r.picker); { const int64_t at = (s.event.empty() ? now_ms() + int64_t(s.days) * kDayMs : s.end) / 60000 * 60000; SetWindowLongPtrW(pick, GWLP_USERDATA, LONG_PTR(at)); }
-        label(3, L"", M + 398, ey, i == 1 ? 104 : cw - 398, r.ends);
-        if (i == 1) button(3, L"Customise", cw + M - 78, ey, 78, 26, kRewards);
+        HWND pick = button(3, L"", M + 470, ey, 34, 26, r.picker); { const int64_t at = (s.event.empty() ? now_ms() + int64_t(s.days) * kDayMs : s.end) / 60000 * 60000; SetWindowLongPtrW(pick, GWLP_USERDATA, LONG_PTR(at)); }
+        label(3, L"", M + 354, ey, 112, r.ends);
+        if (i == 1) button(3, L"Customise", M + 512, ey, 72, 26, kRewards);
         ey += 32;    }
-    check(3, L"Arena Wipeout", M, ey, 300, kArena, g_events.arena); ey += 32;
+    check(3, L"Arena Wipeout", M, ey, 140, kArena, g_events.arena);   // three to a row
     {   // Double Up is a daily window of time, on the local clock
         int f = 0, t = 1439; const bool on = double_up_window(g_events.double_up, f, t); if (on) g_du_window = g_events.double_up; else double_up_window(g_du_window, f, t);
-        check(3, L"Double Up", M, ey, 150, kDoubleUp, on); HWND c = button(3, L"", M + 354, ey, 34, 26, kDoubleFrom); EnableWindow(c, on);
-        label(3, widen(g_du_window.substr(0, 5) + " - " + g_du_window.substr(6)).c_str(), M + 398, ey, 150, kDoubleTo); ey += 32;
+        check(3, L"Double Up", M + 160, ey, 110, kDoubleUp, on); HWND c = button(3, L"", M + 270, ey, 34, 26, kDoubleFrom); EnableWindow(c, on);
+        label(3, widen(g_du_window.substr(0, 5) + " - " + g_du_window.substr(6)).c_str(), M + 312, ey, 110, kDoubleTo);
     }
-    check(3, L"Carnival props", M, ey, 300, kCarnival, g_events.carnival_props); ey += 40;
-
+    ey += 40;
     heading(3, L"WORLDS", M, ey, 300); ey += 26;
-    for (const auto& [name, id] : {std::pair(L"City look", kCity), std::pair(L"Quest collectibles", kQuestItems)}) {   // filled once the added versions are read
-        label(3, name, M, ey, 120); HWND c = make(3, L"COMBOBOX", L"", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_TABSTOP | WS_VSCROLL, M + 124, ey, 220, 340, id); SendMessageW(c, CB_SETITEMHEIGHT, WPARAM(-1), S(20)); SendMessageW(c, CB_SETITEMHEIGHT, 0, S(22)); ey += 32; }
-    label(3, L"Soccer zones", M, ey, 120); combo_named(3, kSoccer, M + 124, ey, 220, zone_rates(), g_events.soccer); ey += 32;
-    label(3, L"Firework zones", M, ey, 120); combo_named(3, kFireworks, M + 124, ey, 220, zone_rates(), g_events.fireworks); ey += 32;
+    label(3, L"City look", M, ey, 120); { HWND c = make(3, L"COMBOBOX", L"", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_TABSTOP | WS_VSCROLL, M + 124, ey, 220, 340, kCity); SendMessageW(c, CB_SETITEMHEIGHT, WPARAM(-1), S(20)); SendMessageW(c, CB_SETITEMHEIGHT, 0, S(22)); }
+    check(3, L"Carnival props", M + 364, ey, 180, kCarnival, g_events.carnival_props); ey += 32;
     label(3, L"Side worlds", M, ey, 120); g_side_pick = g_events.side_worlds.empty() ? default_side_worlds() : g_events.side_worlds;
     combo(3, kSideMode, M + 124, ey, 220, {L"Default rotation", L"Custom rotation", L"None"}, g_events.side_worlds == default_side_worlds() ? kSideDefault : g_events.side_worlds.empty() ? kSideNone : kSideCustom);
-    button(3, L"Choose worlds...", M + 354, ey - 2, 180, 28, kSideEdit); ey += 32;
+    button(3, L"Choose worlds...", M + 364, ey - 2, 150, 28, kSideEdit); ey += 32;
+    label(3, L"Soccer zones", M, ey, 100); combo_named(3, kSoccer, M + 104, ey, 120, zone_rates(), g_events.soccer);
+    label(3, L"Firework zones", M + 250, ey, 110); combo_named(3, kFireworks, M + 364, ey, 120, zone_rates(), g_events.fireworks); ey += 32;
+    label(3, L"Quest collectibles", M, ey, 120); { HWND c = make(3, L"COMBOBOX", L"", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_TABSTOP | WS_VSCROLL, M + 124, ey, 220, 340, kQuestItems); SendMessageW(c, CB_SETITEMHEIGHT, WPARAM(-1), S(20)); SendMessageW(c, CB_SETITEMHEIGHT, 0, S(22)); } ey += 32;
     show_events();
     // Assets
     heading(4, L"OTHER VERSIONS", M, y, 300); int ay = y + 24;
