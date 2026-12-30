@@ -132,6 +132,8 @@ std::string track_problem(const Track& t) {
         if (s.tokens <= last) return at + " needs more tokens than the one before it"; last = s.tokens;
         for (auto* r : {&s.free, &s.pass}) { if (!known(reward_types(), r->type)) return at + " has an unknown reward type: " + r->type; if (r->type == "character") { if (!character_known(r->character)) return at + " has an unknown character: " + r->character; continue; } if (r->amount < 1 || r->amount > kHardNumber) return at + " has an amount outside 1 to " + std::to_string(kHardNumber); }
     }
+    n = 0;
+    for (auto& s : t.steps) { ++n; if (s.free.type == "character" && s.pass.type == "character" && s.free.character == s.pass.character) return "reward " + std::to_string(n) + " has the same character for everyone and with the pass, the game refuses that"; }
     if (t.character_tokens <= last) return "the characters need more tokens than the last reward";
     if (t.character_tokens > kHardNumber) return "the characters need more than " + std::to_string(kHardNumber) + " tokens";
     if (!character_known(t.free_character)) return "unknown character: " + t.free_character;
