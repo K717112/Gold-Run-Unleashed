@@ -121,6 +121,7 @@ std::string track_warning(const Track& t) {   // not wrong, but past what has be
     for (auto& s : t.steps) if (s.free.type == "character" || s.pass.type == "character") return "a character in the middle of the ladder has not been tried: the game may not show the event";
     if (t.steps.size() > size_t(kMaxSteps)) return "more than " + std::to_string(kMaxSteps) + " rewards: the game may not show the event";
     if (t.character_tokens > kMaxTokens) return "more than " + std::to_string(kMaxTokens) + " tokens: the game may not show the event";
+    for (auto& s : t.steps) for (auto* r : {&s.free, &s.pass}) if (r->type != "character" && r->amount == 0) return "an amount of 0 has not been tried: the game may not show the event";
     for (auto& s : t.steps) for (auto* r : {&s.free, &s.pass}) if (r->amount > kMaxAmount) return "an amount above " + std::to_string(kMaxAmount) + ": the game may not show the event";
     return "";
 }
@@ -131,7 +132,7 @@ std::string track_problem(const Track& t) {
     for (auto& s : t.steps) {
         const std::string at = "reward " + std::to_string(++n);
         if (s.tokens <= last) return at + " needs more tokens than the one before it"; last = s.tokens;
-        for (auto* r : {&s.free, &s.pass}) { if (!known(reward_types(), r->type)) return at + " has an unknown reward type: " + r->type; if (r->type == "character") { if (!character_known(r->character)) return at + " has an unknown character: " + r->character; continue; } if (r->amount < 1 || r->amount > kHardNumber) return at + " has an amount outside 1 to " + std::to_string(kHardNumber); }
+        for (auto* r : {&s.free, &s.pass}) { if (!known(reward_types(), r->type)) return at + " has an unknown reward type: " + r->type; if (r->type == "character") { if (!character_known(r->character)) return at + " has an unknown character: " + r->character; continue; } if (r->amount < 0 || r->amount > kHardNumber) return at + " has an amount outside 0 to " + std::to_string(kHardNumber); }
     }
     n = 0;
     for (auto& s : t.steps) { ++n; if (s.free.type == "character" && s.pass.type == "character" && s.free.character == s.pass.character) return "reward " + std::to_string(n) + " has the same character for everyone and with the pass, the game refuses that"; }
