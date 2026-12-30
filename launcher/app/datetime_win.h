@@ -1,5 +1,10 @@
 #pragma once
 #include "rewards_win.h"
+#include <functional>
+#include <string>
 
-// A small window in the launcher's colours to choose a date and a time of day (only the time of day when `with_date` is false) (local time, whole minutes). Waits until it is closed. True if the player pressed OK; the choice is then in `when`.
-bool pick_date_time(const WindowLook& look, const wchar_t* title, SYSTEMTIME& when, bool with_date);
+// Small windows in the launcher's colours. Both wait until they are closed and return true if the player pressed OK. `note` is shown under the choices and is asked again whenever a choice changes.
+// A date and a time of day (local time, whole minutes): the date and time are in `when`.
+bool pick_date_time(const WindowLook& look, SYSTEMTIME& when, const std::function<std::wstring(const SYSTEMTIME&)>& note);
+// Two times of day, from and to, in minutes since midnight.
+bool pick_time_window(const WindowLook& look, int& from, int& to, const std::function<std::wstring(int, int)>& note);

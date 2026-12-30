@@ -371,10 +371,11 @@ std::wstring clock_text(int minutes) { wchar_t b[16]; swprintf(b, 16, L"%02d:%02
 void show_end(int id, int64_t ms) {
     HWND c = GetDlgItem(g_win, id); if (!c || ms <= 0 || picked_end(id) / 60000 == ms / 60000) return; SetWindowLongPtrW(c, GWLP_USERDATA, LONG_PTR(ms / 60000 * 60000)); InvalidateRect(c, nullptr, FALSE);
 }
-std::wstring ends_text(const Slot& s) {   // how long is left
-    if (s.event.empty()) return L""; const int64_t left = s.end - now_ms(); if (left <= 0) return L"ended"; const int64_t mins = left / 60000, days = mins / 1440, hours = mins % 1440 / 60, m = mins % 60;
-    wchar_t b[64]; if (days > 0) swprintf(b, 64, L"%lld d %lld h left", (long long)days, (long long)hours); else if (hours > 0) swprintf(b, 64, L"%lld h %lld min left", (long long)hours, (long long)m); else swprintf(b, 64, L"%lld min left", (long long)m); return b;
+std::wstring left_text(int64_t end) {   // how long is left until then
+    const int64_t left = end - now_ms(); if (left <= 0) return L"That time has passed"; const int64_t mins = left / 60000, days = mins / 1440, hours = mins % 1440 / 60, m = mins % 60;
+    wchar_t b[64]; if (days > 0) swprintf(b, 64, L"Ends in %lld d %lld h", (long long)days, (long long)hours); else if (hours > 0) swprintf(b, 64, L"Ends in %lld h %lld min", (long long)hours, (long long)m); else swprintf(b, 64, L"Ends in %lld min", (long long)m); return b;
 }
+std::wstring ends_text(const Slot&) { return L""; }   // the time left is shown in the date window now
 void show_events() {
     for (auto& r : kEventRows) if (HWND c = GetDlgItem(g_win, r.ends)) { SetWindowTextW(c, ends_text(g_events.*r.slot).c_str()); const Slot& s = g_events.*r.slot; EnableWindow(GetDlgItem(g_win, r.picker), !s.event.empty()); if (!s.event.empty()) show_end(r.picker, s.end); }
 
@@ -825,12 +826,11 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             else if (id == kReloadAssets && code == BN_CLICKED) reload_assets_ui();
             else if (id == kAssetList && code == LBN_SELCHANGE) show_reload();
             else if (code == BN_CLICKED && (id == kMainDays || id == kTrackDays || id == kMeowathonDays || id == kRoadDays)) {   // the date and time an event ends
-                SYSTEMTIME t = local_from_ms(picked_end(id)); if (pick_date_time(window_look(), L"When it ends", t, true)) { const int64_t ms = ms_from_local(t) / 60000 * 60000; if (ms <= now_ms()) MessageBoxW(g_win, L"That time has already passed.", L"Gold Run: Unleashed", MB_ICONINFORMATION); else { show_end(id, ms); read_events(); } } }
-            else if (code == BN_CLICKED && id == kDoubleFrom) {   // the times of day Double Up runs between: first when it starts, then when it ends
-                int f = 0, t = 1439; double_up_window(g_du_window, f, t); SYSTEMTIME a{}, b{}; a.wHour = WORD(f / 60); a.wMinute = WORD(f % 60); b.wHour = WORD(t / 60); b.wMinute = WORD(t % 60);
-                if (pick_date_time(window_look(), L"Double Up starts", a, false) && pick_date_time(window_look(), L"Double Up ends", b, false)) {
-                    const int from = a.wHour * 60 + a.wMinute, to = b.wHour * 60 + b.wMinute; if (from >= to) MessageBoxW(g_win, L"It has to end later in the day than it starts.", L"Gold Run: Unleashed", MB_ICONINFORMATION);
-                    else { g_du_window = double_up_text(from, to); SetWindowTextW(GetDlgItem(g_win, kDoubleTo), widen(g_du_window.substr(0, 5) + " - " + g_du_window.substr(6)).c_str()); read_events(); } } }
+                SYSTEMTIME t = local_from_ms(picked_end(id)); if (pick_date_time(window_look(), t, [](const SYSTEMTIME& at) { return left_text(ms_from_local(at)); })) { const int64_t ms = ms_from_local(t) / 60000 * 60000; if (ms <= now_ms()) MessageBoxW(g_win, L"That time has already passed.", L"Gold Run: Unleashed", MB_ICONINFORMATION); else { show_end(id, ms); read_events(); } } }
+            else if (code == BN_CLICKED && id == kDoubleFrom) {   // the times of day Double Up runs between
+                int from = 0, to = 1439; double_up_window(g_du_window, from, to);
+                if (pick_time_window(window_look(), from, to, [](int f, int t) { return f < t ? L"Double Up runs " + widen(double_up_text(f, t).substr(0, 5) + " to " + double_up_text(f, t).substr(6)) + L", every day" : std::wstring(L"It has to end later in the day than it starts"); })) {
+                    if (from >= to) MessageBoxW(g_win, L"It has to end later in the day than it starts.", L"Gold Run: Unleashed", MB_ICONINFORMATION); else { g_du_window = double_up_text(from, to); read_events(); } } }
             else if (id == kBackups && code == BN_CLICKED) backups_ui();
             else if (id == kControls && code == BN_CLICKED) controls_ui();
             else if (id == kOpenLogs) ShellExecuteW(h, L"open", g_layout.logs().c_str(), nullptr, nullptr, SW_SHOW);
@@ -957,16 +957,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     heading(3, L"EVENTS", M, y, 300); int ey = y + 26; static const wchar_t* rows[] = {L"Main event", L"Track event", L"Meowathon", L"Reward path"};
     for (int i = 0; i < 4; i++) {
         const EventRow& r = kEventRows[i]; const Slot& s = g_events.*r.slot; label(3, rows[i], M, ey, 120); combo_named(3, r.event, M + 124, ey, 220, r.all(), s.event);
-        HWND pick = button(3, L"", M + 392, ey, 34, 26, r.picker); { const int64_t at = (s.event.empty() ? now_ms() + int64_t(s.days) * kDayMs : s.end) / 60000 * 60000; SetWindowLongPtrW(pick, GWLP_USERDATA, LONG_PTR(at)); }
-        if (i == 1) button(3, L"", M + 354, ey, 34, 26, kRewards);   // a pen: the rewards of this event
-        label(3, L"", M + 436, ey, cw - 436, r.ends);
+        HWND pick = button(3, L"", M + 354, ey, 34, 26, r.picker); { const int64_t at = (s.event.empty() ? now_ms() + int64_t(s.days) * kDayMs : s.end) / 60000 * 60000; SetWindowLongPtrW(pick, GWLP_USERDATA, LONG_PTR(at)); }
+        if (i == 1) button(3, L"", M + 392, ey, 34, 26, kRewards);   // a pen: the rewards of this event, after the calendar
         ey += 32;
     }
     check(3, L"Arena Wipeout", M, ey, 140, kArena, g_events.arena);   // three to a row
     {   // Double Up is a daily window of time, on the local clock
         int f = 0, t = 1439; const bool on = double_up_window(g_events.double_up, f, t); if (on) g_du_window = g_events.double_up; else double_up_window(g_du_window, f, t);
         check(3, L"Double Up", M + 160, ey, 110, kDoubleUp, on); HWND c = button(3, L"", M + 270, ey, 34, 26, kDoubleFrom); EnableWindow(c, on);
-        label(3, widen(g_du_window.substr(0, 5) + " - " + g_du_window.substr(6)).c_str(), M + 312, ey, 110, kDoubleTo);
     }
     ey += 40;
     heading(3, L"WORLDS", M, ey, 300); ey += 26;
