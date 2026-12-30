@@ -90,7 +90,7 @@ EventSettings event_settings(const std::string& plan_json, int64_t now, const st
         if (Slot s = slot(plan, "main", now); s.event == "pirate-treasures") {   // the game itself lets the digging event take the main event's place
             json e = timed_local(s, false); e["t"] = s.event; live["dEC"] = {e}; out.managers.insert({"DiggingEventManager", "TokenEventManager"});
         } else if (!s.event.empty()) {
-            json e = timed_local(s, false); e["t"] = s.event; e["pLE"] = false; if (s.event == "carnival") { out.carnival_event = true; e["rWTEC"] = {{"nOTpJ", 1}, {"nOTpRB", 1}, {"nOTpBI", 1}}; out.managers.insert("RunnerReskinManager"); }
+            json e = timed_local(s, false); e["t"] = s.event; e["pLE"] = false; if (plan.value("double_up", "") == "all-day") { e["dUST"] = "00:00:00"; e["dUET"] = "23:59:59.999"; }   // Double Up is a window of the day on the player's own clock (TimeSpan texts), the same every day of the event; if (s.event == "carnival") { out.carnival_event = true; e["rWTEC"] = {{"nOTpJ", 1}, {"nOTpRB", 1}, {"nOTpBI", 1}}; out.managers.insert("RunnerReskinManager"); }
             ext["tLOEs"] = {e}; out.managers.insert("TokenEventManager");
         }
         if (Slot s = slot(plan, "track", now); !s.event.empty()) if (json e = track(s, plan); !e.is_null()) { live["lOFILEs"] = {e}; out.managers.insert("FloorIsLavaManager"); }

@@ -13,6 +13,7 @@ const std::vector<Named>& main_events();        // one at a time: they share one
 const std::vector<Named>& track_events();       // Lava Escape and Relic Rush, also one at a time
 const std::vector<Named>& meowathon_editions();
 const std::vector<Named>& road_events();
+const std::vector<Named>& double_ups();         // the daily window in which a main event pays double tokens
 const std::vector<Named>& side_worlds();        // all the game ever had: any of them can take turns, those it has lost only while an APK that has them is imported
 const std::set<std::string>& default_side_worlds();   // the game's own rotation
 const std::set<std::string>& own_side_worlds();   // those the current game still has
@@ -38,9 +39,9 @@ bool import_track(const std::filesystem::path& file, Track& t, std::string& erro
 struct Slot { std::string event; int days = 7; int64_t started = 0; };   // empty event: off. When its days are over it starts again.
 struct Events {
     Slot main, track, meowathon{"", 21}, road; Track rewards = original_track("lava-escape");
-    bool arena = false, carnival_props = false; std::string soccer, fireworks; std::set<std::string> side_worlds = default_side_worlds();   // soccer, fireworks: "" is off
+    bool arena = false, carnival_props = false; std::string soccer, fireworks, double_up; std::set<std::string> side_worlds = default_side_worlds();   // soccer, fireworks: "" is off
     std::set<std::string> offers{"ultimate", "mega", "vip", "worlds"}; bool outfits = true;   // the shop's special offers and outfit sets, for when purchases are on
-    bool any() const { return !main.event.empty() || !track.event.empty() || !meowathon.event.empty() || !road.event.empty() || arena || !soccer.empty() || !fireworks.empty() || carnival_props || side_worlds != default_side_worlds(); }
+    bool any() const { return !main.event.empty() || !track.event.empty() || !meowathon.event.empty() || !road.event.empty() || arena || !soccer.empty() || !fireworks.empty() || !double_up.empty() || carnival_props || side_worlds != default_side_worlds(); }
 };
 std::filesystem::path events_file(const Layout& l);
 Events load_events(const Layout& l);
