@@ -80,6 +80,7 @@ std::vector<unsigned char> g_banner_src, g_banner; int g_bw = 0, g_bh = 0; int g
 std::atomic<bool> g_busy{false}; std::string g_install_error; bool g_ready = false; int g_tab = 0;
 std::mutex g_step_mu; std::string g_step; std::vector<HWND> g_pages[7];   // Home, Options, Patches, Events, Assets, Mods, Creator
 std::vector<ModInfo> g_mod_list; std::vector<HBITMAP> g_mod_icons; HWND g_mods_empty;
+std::string g_du_window = "00:00-23:59";   // the Double Up window shown while it is on
 const int kRow = 68, kModsH = 274, kPlainH = 362, kOptionsH = 460, kModsTabH = 400, kEventsTabH = 470, kAssetsTabH = 422; DWORD g_style = 0;
 // Features that are not built yet stay out of sight (their saved values are kept). Flip this to see them.
 constexpr bool kShowUnfinished = false;
@@ -368,7 +369,7 @@ int64_t picked_end(int id) { return int64_t(GetWindowLongPtrW(GetDlgItem(g_win, 
 std::wstring end_text(int64_t ms) { SYSTEMTIME t = local_from_ms(ms); static const wchar_t* mon[] = {L"Jan", L"Feb", L"Mar", L"Apr", L"May", L"Jun", L"Jul", L"Aug", L"Sep", L"Oct", L"Nov", L"Dec"}; wchar_t b[48]; swprintf(b, 48, L"%d %ls %d,  %02d:%02d", t.wDay, mon[(t.wMonth - 1) % 12], t.wYear, t.wHour, t.wMinute); return b; }
 std::wstring clock_text(int minutes) { wchar_t b[16]; swprintf(b, 16, L"%02d:%02d", minutes / 60, minutes % 60); return b; }
 void show_end(int id, int64_t ms) {
-    HWND c = GetDlgItem(g_win, id); if (!c || ms <= 0 || picked_end(id) / 60000 == ms / 60000) return; SetWindowLongPtrW(c, GWLP_USERDATA, LONG_PTR(ms / 60000 * 60000)); SetWindowTextW(c, end_text(ms).c_str()); InvalidateRect(c, nullptr, FALSE);
+    HWND c = GetDlgItem(g_win, id); if (!c || ms <= 0 || picked_end(id) / 60000 == ms / 60000) return; SetWindowLongPtrW(c, GWLP_USERDATA, LONG_PTR(ms / 60000 * 60000)); InvalidateRect(c, nullptr, FALSE);
 }
 std::wstring ends_text(const Slot& s) {   // how long is left
     if (s.event.empty()) return L""; const int64_t left = s.end - now_ms(); if (left <= 0) return L"ended"; const int64_t mins = left / 60000, days = mins / 1440, hours = mins % 1440 / 60, m = mins % 60;
@@ -422,9 +423,8 @@ void read_events() {   // changing an event or how long it lasts starts it from 
         AssetChoices assets = g_assets; if (f.list[size_t(look)].there) { if (look) assets[f.key] = f.list[size_t(look)].id; else assets.erase(f.key); f.at = look; } else show_cities();   // a grey one: back to what it was
         if (assets != g_assets) { g_assets = assets; save_assets_ui(); } }
     const std::string soccer = chosen(kSoccer, zone_rates()), fireworks = chosen(kFireworks, zone_rates()); const bool carnival = checked(kCarnival); const bool arena = checked(kArena), outfits = checked(kOutfits); std::string double_up; {   // an unfinished window (the end not after the start) is not saved
-        auto minutes = [](int id) { return int(picked_end(id)); };
-        if (checked(kDoubleUp)) { const int f = minutes(kDoubleFrom), t = minutes(kDoubleTo); if (f < t) double_up = double_up_text(f, t); else double_up = g_events.double_up; }
-        for (int id : {kDoubleFrom, kDoubleTo}) EnableWindow(GetDlgItem(g_win, id), checked(kDoubleUp));
+        if (checked(kDoubleUp)) double_up = g_du_window; else if (!g_events.double_up.empty()) g_du_window = g_events.double_up;
+        EnableWindow(GetDlgItem(g_win, kDoubleFrom), checked(kDoubleUp));
     }
     std::set<std::string> offers; for (size_t i = 0; i < shop_offers().size(); i++) if (checked(kOffer + int(i))) offers.insert(shop_offers()[i].id);
     if (offers != g_events.offers || outfits != g_events.outfits) { g_events.offers = offers; g_events.outfits = outfits; changed = true; }
@@ -698,12 +698,10 @@ void draw_button(const DRAWITEMSTRUCT* d) {
         if (d->itemState & ODS_FOCUS) { RECT fr{box.left - 2, box.top - 2, box.right + 2, box.bottom + 2}; DrawFocusRect(dc, &fr); }
         return;
     }
-    if (id == kMainDays || id == kTrackDays || id == kMeowathonDays || id == kRoadDays || id == kDoubleFrom || id == kDoubleTo) {   // looks like the dropdowns next to it
+    if (id == kMainDays || id == kTrackDays || id == kMeowathonDays || id == kRoadDays || id == kDoubleFrom) {   // a small calendar button
         HBRUSH b = CreateSolidBrush(off ? g_p.bg : down ? g_p.line : hot ? g_p.hot : g_p.surface); FillRect(dc, &r, b); DeleteObject(b); HBRUSH fb = CreateSolidBrush(g_p.line); FrameRect(dc, &r, fb); DeleteObject(fb);
-        SetBkMode(dc, TRANSPARENT); SetTextColor(dc, off ? g_p.muted : g_p.text); SelectObject(dc, g_font); RECT tr{r.left + S(8), r.top, r.right - S(26), r.bottom}; DrawTextW(dc, text, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-        if (!(id == kDoubleFrom || id == kDoubleTo)) {   // a small calendar
-            const int cx = r.right - S(20), cy = (r.top + r.bottom) / 2 - S(6), w = S(12), h = S(12); RECT body{cx, cy + S(2), cx + w, cy + h}; HBRUSH ib = CreateSolidBrush(off ? g_p.muted : g_p.text); FrameRect(dc, &body, ib); RECT top{cx, cy + S(2), cx + w, cy + S(5)}; FillRect(dc, &top, ib);
-            RECT l1{cx + S(3), cy, cx + S(4), cy + S(3)}, l2{cx + w - S(4), cy, cx + w - S(3), cy + S(3)}; FillRect(dc, &l1, ib); FillRect(dc, &l2, ib); DeleteObject(ib); }
+        const int w = S(14), h = S(14), cx = (r.left + r.right - w) / 2, cy = (r.top + r.bottom - h) / 2; RECT body{cx, cy + S(2), cx + w, cy + h}; HBRUSH ib = CreateSolidBrush(off ? g_p.muted : g_p.text); FrameRect(dc, &body, ib); RECT top{cx, cy + S(2), cx + w, cy + S(6)}; FillRect(dc, &top, ib);
+        RECT l1{cx + S(3), cy, cx + S(4), cy + S(4)}, l2{cx + w - S(4), cy, cx + w - S(3), cy + S(4)}; FillRect(dc, &l1, ib); FillRect(dc, &l2, ib); DeleteObject(ib);
         if (d->itemState & ODS_FOCUS) { RECT fr = r; InflateRect(&fr, -3, -3); DrawFocusRect(dc, &fr); }
         return;
     }
@@ -820,9 +818,11 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             else if (id == kAssetList && code == LBN_SELCHANGE) show_reload();
             else if (code == BN_CLICKED && (id == kMainDays || id == kTrackDays || id == kMeowathonDays || id == kRoadDays)) {   // the date and time an event ends
                 SYSTEMTIME t = local_from_ms(picked_end(id)); if (pick_date_time(window_look(), L"When it ends", t, true)) { const int64_t ms = ms_from_local(t) / 60000 * 60000; if (ms <= now_ms()) MessageBoxW(g_win, L"That time has already passed.", L"Gold Run: Unleashed", MB_ICONINFORMATION); else { show_end(id, ms); read_events(); } } }
-            else if (code == BN_CLICKED && (id == kDoubleFrom || id == kDoubleTo)) {   // a time of day for Double Up
-                const int minutes = int(picked_end(id)); SYSTEMTIME t{}; t.wHour = WORD(minutes / 60); t.wMinute = WORD(minutes % 60);
-                if (pick_date_time(window_look(), id == kDoubleFrom ? L"Double Up starts" : L"Double Up ends", t, false)) { const int m = t.wHour * 60 + t.wMinute; HWND c = GetDlgItem(g_win, id); SetWindowLongPtrW(c, GWLP_USERDATA, m); SetWindowTextW(c, clock_text(m).c_str()); InvalidateRect(c, nullptr, FALSE); read_events(); } }
+            else if (code == BN_CLICKED && id == kDoubleFrom) {   // the times of day Double Up runs between: first when it starts, then when it ends
+                int f = 0, t = 1439; double_up_window(g_du_window, f, t); SYSTEMTIME a{}, b{}; a.wHour = WORD(f / 60); a.wMinute = WORD(f % 60); b.wHour = WORD(t / 60); b.wMinute = WORD(t % 60);
+                if (pick_date_time(window_look(), L"Double Up starts", a, false) && pick_date_time(window_look(), L"Double Up ends", b, false)) {
+                    const int from = a.wHour * 60 + a.wMinute, to = b.wHour * 60 + b.wMinute; if (from >= to) MessageBoxW(g_win, L"It has to end later in the day than it starts.", L"Gold Run: Unleashed", MB_ICONINFORMATION);
+                    else { g_du_window = double_up_text(from, to); SetWindowTextW(GetDlgItem(g_win, kDoubleTo), widen(g_du_window.substr(0, 5) + " - " + g_du_window.substr(6)).c_str()); read_events(); } } }
             else if (id == kBackups && code == BN_CLICKED) backups_ui();
             else if (id == kControls && code == BN_CLICKED) controls_ui();
             else if (id == kOpenLogs) ShellExecuteW(h, L"open", g_layout.logs().c_str(), nullptr, nullptr, SW_SHOW);
@@ -949,22 +949,21 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     heading(3, L"EVENTS", M, y, 300); int ey = y + 26; static const wchar_t* rows[] = {L"Main event", L"Track event", L"Meowathon", L"Reward path"};
     for (int i = 0; i < 4; i++) {
         const EventRow& r = kEventRows[i]; const Slot& s = g_events.*r.slot; label(3, rows[i], M, ey, 120); combo_named(3, r.event, M + 124, ey, 220, r.all(), s.event);
-        HWND pick = button(3, L"", M + 354, ey, 150, 26, r.picker); { const int64_t at = (s.event.empty() ? now_ms() + int64_t(s.days) * kDayMs : s.end) / 60000 * 60000; SetWindowLongPtrW(pick, GWLP_USERDATA, LONG_PTR(at)); SetWindowTextW(pick, end_text(at).c_str()); }
-        label(3, L"", M + 510, ey, i == 1 ? 80 : cw - 510, r.ends);
+        HWND pick = button(3, L"", M + 354, ey, 34, 26, r.picker); { const int64_t at = (s.event.empty() ? now_ms() + int64_t(s.days) * kDayMs : s.end) / 60000 * 60000; SetWindowLongPtrW(pick, GWLP_USERDATA, LONG_PTR(at)); }
+        label(3, L"", M + 398, ey, i == 1 ? 104 : cw - 398, r.ends);
         if (i == 1) button(3, L"Customise", cw + M - 78, ey, 78, 26, kRewards);
         ey += 32;    }
     check(3, L"Arena Wipeout", M, ey, 300, kArena, g_events.arena); ey += 32;
-    {   // a daily window of time, on the local clock
-    int f = 0, t = 1439; const bool on = double_up_window(g_events.double_up, f, t); check(3, L"Double Up", M, ey, 150, kDoubleUp, on);
-    auto time_pick = [&](int id, int x, int minutes) { HWND p = button(3, clock_text(minutes).c_str(), x, ey, 70, 26, id); SetWindowLongPtrW(p, GWLP_USERDATA, minutes); EnableWindow(p, on); };
-    label(3, L"from", M + 160, ey, 40); time_pick(kDoubleFrom, M + 204, f); label(3, L"to", M + 284, ey, 24); time_pick(kDoubleTo, M + 310, t); ey += 40;
-    label(3, L"from", M + 160, ey + 3, 40); time_pick(kDoubleFrom, M + 204, f); label(3, L"to", M + 300, ey + 3, 24); time_pick(kDoubleTo, M + 326, t); ey += 40;
-}
+    {   // Double Up is a daily window of time, on the local clock
+        int f = 0, t = 1439; const bool on = double_up_window(g_events.double_up, f, t); if (on) g_du_window = g_events.double_up; else double_up_window(g_du_window, f, t);
+        check(3, L"Double Up", M, ey, 150, kDoubleUp, on); HWND c = button(3, L"", M + 354, ey, 34, 26, kDoubleFrom); EnableWindow(c, on);
+        label(3, widen(g_du_window.substr(0, 5) + " - " + g_du_window.substr(6)).c_str(), M + 398, ey, 150, kDoubleTo); ey += 32;
+    }
+    check(3, L"Carnival props", M, ey, 300, kCarnival, g_events.carnival_props); ey += 40;
 
     heading(3, L"WORLDS", M, ey, 300); ey += 26;
     for (const auto& [name, id] : {std::pair(L"City look", kCity), std::pair(L"Quest collectibles", kQuestItems)}) {   // filled once the added versions are read
         label(3, name, M, ey, 120); HWND c = make(3, L"COMBOBOX", L"", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_TABSTOP | WS_VSCROLL, M + 124, ey, 220, 340, id); SendMessageW(c, CB_SETITEMHEIGHT, WPARAM(-1), S(20)); SendMessageW(c, CB_SETITEMHEIGHT, 0, S(22)); ey += 32; }
-    check(3, L"Carnival props", M, ey, 300, kCarnival, g_events.carnival_props); ey += 32;
     label(3, L"Soccer zones", M, ey, 120); combo_named(3, kSoccer, M + 124, ey, 220, zone_rates(), g_events.soccer); ey += 32;
     label(3, L"Firework zones", M, ey, 120); combo_named(3, kFireworks, M + 124, ey, 220, zone_rates(), g_events.fireworks); ey += 32;
     label(3, L"Side worlds", M, ey, 120); g_side_pick = g_events.side_worlds.empty() ? default_side_worlds() : g_events.side_worlds;
