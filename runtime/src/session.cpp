@@ -424,7 +424,9 @@ void Session::slots_tick() {
     uint64_t find = obj ? br.method(obj, "FindObjectsOfType", 2) : 0, inst = obj ? br.method(obj, "Instantiate", 1) : 0; if (!find || !tcls || !inst) return;
     const ElfImage* img = machine_->image("libil2cpp.so"); if (!img) { slots_state_ = -1; return; } const uint64_t base = img->base;
     auto code_is = [&](bool edited) { for (auto& e : kEdits) if (mem.read<uint32_t>(base + e.rva) != (edited ? e.now : e.was)) return false; return true; };
-    auto write_code = [&](bool edited) { for (auto& e : kEdits) mem.write<uint32_t>(base + e.rva, edited ? e.now : e.was); machine_->invalidate_code(base + 0x2b20000, 0x100000); };
+    // Only the code around the changed words is thrown away (a megabyte of translated code was dropped before, which the game then translated again while the screen opened and closed).
+    // The controller's words (from 0x2daf5a0) lie outside what the old call dropped, so they were never flushed either; that is left exactly as it was.
+    auto write_code = [&](bool edited) { for (auto& e : kEdits) { mem.write<uint32_t>(base + e.rva, edited ? e.now : e.was); if (e.rva < 0x2c20000) machine_->invalidate_code(base + e.rva, 4); } };
     {   // With the upgrades panel open the game pushes its two outer (hidden) slots further out, picking them by number. The character right of the centre can end up
         // with that push (seen as standing too far right). A wide window needs no push at all, so the function is told to return none, open screen or not.
         constexpr uint32_t kRva = 0x2db0dcc, kWas = 0x34000108, kNone = 0x14000008;   // cbz w8, +0x20  ->  b +0x20
@@ -441,7 +443,7 @@ void Session::slots_tick() {
         if (name.find("CharacterSelection") == std::string::npos) return;
     }
     uint64_t c = slots_ctl_ && !slots_closed() ? slots_ctl_ : 0;   // the screen found last time and still up: no need to search again
-    if (!c) { const uint64_t arr = br.invoke(find, 0, {br.type_object(ctl_class_), 0}); if (arr && mem.read<int32_t>(arr + 0x18) > 0) c = mem.read<uint64_t>(arr + 0x20); }
+    if (!c) { PassTimer search_timer("character screen slots: finding the screen"); const uint64_t arr = br.invoke(find, 0, {br.type_object(ctl_class_), 0}); if (arr && mem.read<int32_t>(arr + 0x18) > 0) c = mem.read<uint64_t>(arr + 0x20); }
     if (!c) {   // the screen is closed: put the original code back, so that the next opening (which starts with five slots again) finds code and data that agree
         slots_ctl_ = 0;
         if (patched && slots_mgr_) {
@@ -476,6 +478,8 @@ void Session::slots_tick() {
         uint64_t center = centre_data ? mem.read<uint64_t>(centre_data + 0x10) : 0;
         if (!center) return;
         uint64_t newarr[2] = {sets[0], sets[1]};
+        {   // (a block of its own, so that the timer covers only this)
+        PassTimer clone_timer("character screen slots: making the two extra slots");
         if (len0 == 5 && len1 == 5) for (int s = 0; s < 2; s++) {
             uint64_t old = sets[s]; uint64_t na = br.call_raw("il2cpp_array_new", {tcls, 7}); if (!na) { std::fprintf(stderr, "[patch] character screen: could not make the position list\n"); slots_state_ = -1; return; }
             uint64_t src[2] = {mem.read<uint64_t>(old + 0x20), mem.read<uint64_t>(old + 0x20 + 8 * 4)}, cl[2] = {0, 0};
@@ -485,7 +489,8 @@ void Session::slots_tick() {
             newarr[s] = na;
         }
         else if (len0 != 7 || len1 != 7) return;   // neither five nor seven: not ours to touch
-        if (!patched) write_code(true);
+        }
+        if (!patched) { PassTimer code_timer("character screen slots: changing the game code"); write_code(true); }
         mem.write<uint64_t>(c + 0x28, newarr[0]); mem.write<uint64_t>(c + 0x30, newarr[1]); sets[0] = newarr[0]; sets[1] = newarr[1];
         std::fprintf(stderr, "[patch] character screen: seven slots (window %.2f:1)\n", aspect);
         convert_centre = center;   // the shown list is rebuilt below, once the slots are where they belong: the characters take their places from the slot positions of the moment
@@ -506,6 +511,7 @@ void Session::slots_tick() {
         }
     }
     if (convert_centre && mgr) {   // rebuild the shown list with seven characters, then do what the game does after that when the screen opens: start their selection animations
+        PassTimer rebuild_timer("character screen slots: SetCenterCharacter and the animations");
         br.call_method(mgr, "SetCenterCharacter", {convert_centre});
         const uint64_t centre = br.call_method(mgr, "get_CurrentCenterCharacter"), list = mem.read<uint64_t>(mgr + 0x88), items = list ? mem.read<uint64_t>(list + 0x10) : 0, all = mem.read<uint64_t>(mgr + 0x28);
         if (centre && mem.read<uint64_t>(centre + 0x18)) machine_->call(base + 0x2d2a98c, {mem.read<uint64_t>(centre + 0x18), 1, 0});   // SetAnimationSelectionCurrent
