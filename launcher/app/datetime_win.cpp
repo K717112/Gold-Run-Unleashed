@@ -25,8 +25,10 @@ struct Dialog {
     void build_date(const SYSTEMTIME& t) {   // the calendar of Windows, in the launcher's colours
         HWND cal = CreateWindowExW(0, MONTHCAL_CLASSW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | MCS_NOTODAY | MCS_NOTODAYCIRCLE, S(20), S(16), S(200), S(160), win, reinterpret_cast<HMENU>(INT_PTR(kCalendar)), GetModuleHandleW(nullptr), nullptr);
         SendMessageW(cal, WM_SETFONT, WPARAM(look.font), TRUE); SetWindowTheme(cal, L"", L"");   // without the Windows theme it takes the colours given here
-        SendMessageW(cal, MCM_SETCOLOR, MCSC_BACKGROUND, look.surface); SendMessageW(cal, MCM_SETCOLOR, MCSC_MONTHBK, look.surface); SendMessageW(cal, MCM_SETCOLOR, MCSC_TEXT, look.text);
-        SendMessageW(cal, MCM_SETCOLOR, MCSC_TITLEBK, look.bg); SendMessageW(cal, MCM_SETCOLOR, MCSC_TITLETEXT, look.text); SendMessageW(cal, MCM_SETCOLOR, MCSC_TRAILINGTEXT, look.muted);
+        // Windows draws the row of day names ("Mon", "Tue"...) in fixed dark-on-grey colours that cannot be changed, so in the dark theme the body is light to keep them readable
+        const COLORREF body = look.dark ? RGB(238, 238, 242) : look.surface, ink = look.dark ? RGB(20, 20, 24) : look.text, faint = look.dark ? RGB(130, 130, 140) : look.muted;
+        SendMessageW(cal, MCM_SETCOLOR, MCSC_BACKGROUND, body); SendMessageW(cal, MCM_SETCOLOR, MCSC_MONTHBK, body); SendMessageW(cal, MCM_SETCOLOR, MCSC_TEXT, ink);
+        SendMessageW(cal, MCM_SETCOLOR, MCSC_TITLEBK, look.dark ? RGB(70, 70, 80) : look.bg); SendMessageW(cal, MCM_SETCOLOR, MCSC_TITLETEXT, look.dark ? RGB(255, 255, 255) : look.text); SendMessageW(cal, MCM_SETCOLOR, MCSC_TRAILINGTEXT, faint);
         SYSTEMTIME range[2]{}; GetLocalTime(&range[0]); SendMessageW(cal, MCM_SETRANGE, GDTR_MIN, LPARAM(range));   // nothing before today
         SYSTEMTIME day = t; day.wHour = day.wMinute = day.wSecond = day.wMilliseconds = 0; SendMessageW(cal, MCM_SETCURSEL, 0, LPARAM(&day));
         RECT need{}; SendMessageW(cal, MCM_GETMINREQRECT, 0, LPARAM(&need)); const int w = need.right - need.left, h = need.bottom - need.top, wdp = MulDiv(w, 96, look.dpi), hdp = MulDiv(h, 96, look.dpi);
