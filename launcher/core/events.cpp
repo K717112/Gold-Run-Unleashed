@@ -39,13 +39,14 @@ const std::vector<Named>& reward_types() {
     static const std::vector<Named> v = {{"bar-gold", "Gold"}, {"diamond", "Diamonds"}, {"dynamite", "Dynamite"}, {"magnet", "Magnet"}, {"helmet", "Helmet"}, {"plane", "Plane"}, {"doubler", "Doubler"},
         {"lucky-cards", "Lucky Cards"}, {"free-vault", "Vault"}, {"diamond-vault", "Diamond Vault"}, {"character", "Character"}}; return v; }
 const std::vector<std::string>& track_characters() {
-    static const std::vector<std::string> v = {"agent_tom", "aqua_hank", "astronaut_tom", "biker_tom", "bright_angela", "bunny_beauty_angela", "camo_tom", "captain_tom", "carnival_angela", "carnival_tom", "champion_tom",
-        "chang_e_angela", "cowboy_angela", "cowboy_tom", "cyber_angela", "cyclist_angela", "digi_angela", "dino_tom", "elf_angela", "explorer_hank", "farming_ginger", "fireman_tom", "flower_becca", "football_tom", "general_tom",
-        "genie_angela", "gingerbread_ben", "goalkeeper_ginger", "god_of_war_ben", "goddess_angela", "gymnast_angela", "hanfu_angela", "hawaiian_hank", "hyper_tom", "iron_ben", "king_tom", "kpop_angela", "kungfu_hank", "lucky_angela",
-        "magma_ben", "mighty_angela", "mighty_tom", "mooncake_ginger", "mummy_tom", "mushroom_angela", "neon_tom", "persimmon_angela", "phoenix_angela", "pirate_angela", "pirate_ginger", "polar_bear_angela", "princess_angela",
-        "recycling_angela", "relic_angela", "relic_becca", "robo_tom", "santa_tom", "shark_hank", "skater_angela", "skater_becca", "smart_penguin_tom", "snowman_tom", "space_tom", "splashy_tom", "star_angela", "stone_age_hank",
-        "storm_becca", "streamer_tom", "sunny_tom", "super_angela", "super_ginger", "super_tom", "tang_suit_ginger", "tarantula_tom", "toadstool_angela", "unicorn_angela", "valentine_angela", "valkyrie_angela", "vr_gamer_tom",
-        "warrior_ben", "willow_angela", "witch_angela", "xmas_ginger", "zombie_ben"};
+    static const std::vector<std::string> v = {"agent_tom", "aqua_hank", "astronaut_tom", "biker_tom", "birthday_tom", "bright_angela", "bunny_beauty_angela", "camo_tom", "captain_tom", "carnival_angela", "carnival_tom", "champion_tom",
+        "chang_e_angela", "cowboy_angela", "cowboy_tom", "cyber_angela", "cyclist_angela", "digi_angela", "dino_tom", "elf_angela", "explorer_hank", "farming_ginger", "fireman_tom", "flower_becca",
+        "football_tom", "general_tom", "genie_angela", "gingerbread_ben", "goalkeeper_ginger", "god_of_war_ben", "goddess_angela", "gymnast_angela", "hanfu_angela", "hawaiian_hank", "hyper_tom", "iron_ben",
+        "jkfortun_tom", "king_tom", "kpop2_angela", "kpop_angela", "kungfu_hank", "lucky_angela", "magma_ben", "mighty_angela", "mighty_tom", "mooncake_ginger", "mummy_tom", "mushroom_angela", "neon_tom",
+        "pandaa_tom", "persimmon_angela", "phoenix_angela", "pirate_angela", "pirate_ginger", "polar_bear_angela", "police_angela", "police_hank", "police_tom", "princess_angela", "recycling_angela",
+        "relic_angela", "relic_becca", "robo_tom", "santa_tom", "shark_hank", "skater_angela", "skater_becca", "skibidi_ginger", "smart_penguin_tom", "snakeoff_tom", "snowman_tom", "space_tom", "splashy_tom",
+        "star_angela", "stone_age_hank", "storm_becca", "streamer_tom", "sunny_tom", "super_angela", "super_ginger", "super_tom", "tang_suit_ginger", "tarantula_tom", "toadstool_angela", "unicorn_angela",
+        "valentine_angela", "valkyrie_angela", "vr_gamer_tom", "warrior_ben", "willow_angela", "witch_angela", "xmas_ginger", "zombie_ben"};
     return v;
 }
 std::string character_name(const std::string& id) {
