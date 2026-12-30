@@ -81,7 +81,7 @@ std::atomic<bool> g_busy{false}; std::string g_install_error; bool g_ready = fal
 std::mutex g_step_mu; std::string g_step; std::vector<HWND> g_pages[7];   // Home, Options, Patches, Events, Assets, Mods, Creator
 std::vector<ModInfo> g_mod_list; std::vector<HBITMAP> g_mod_icons; HWND g_mods_empty;
 std::string g_du_window = "00:00-23:59";   // the Double Up window shown while it is on
-const int kRow = 68, kModsH = 274, kPlainH = 362, kOptionsH = 460, kModsTabH = 400, kEventsTabH = 392, kAssetsTabH = 422; DWORD g_style = 0;
+const int kRow = 68, kModsH = 274, kPlainH = 362, kOptionsH = 460, kModsTabH = 400, kEventsTabH = 396, kAssetsTabH = 422; DWORD g_style = 0;
 // Features that are not built yet stay out of sight (their saved values are kept). Flip this to see them.
 constexpr bool kShowUnfinished = false;
 constexpr bool kDiscordReady = true;   // Discord Rich Presence works once runtime/src/discord.cpp has the Application ID; turn this on in the same change
@@ -698,6 +698,14 @@ void draw_button(const DRAWITEMSTRUCT* d) {
         if (d->itemState & ODS_FOCUS) { RECT fr{box.left - 2, box.top - 2, box.right + 2, box.bottom + 2}; DrawFocusRect(dc, &fr); }
         return;
     }
+    if (id == kRewards || id == kSideEdit) {   // a pen
+        HBRUSH b = CreateSolidBrush(off ? g_p.bg : down ? g_p.line : hot ? g_p.hot : g_p.surface); FillRect(dc, &r, b); DeleteObject(b); HBRUSH fb = CreateSolidBrush(g_p.line); FrameRect(dc, &r, fb); DeleteObject(fb);
+        const int cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2, u = S(1); const COLORREF ink = off ? g_p.muted : g_p.text;
+        HPEN body = CreatePen(PS_SOLID, std::max(3, S(3)), ink); HGDIOBJ old = SelectObject(dc, body); MoveToEx(dc, cx + 4 * u, cy - 4 * u, nullptr); LineTo(dc, cx - 2 * u, cy + 2 * u); SelectObject(dc, old); DeleteObject(body);
+        HPEN tip = CreatePen(PS_SOLID, std::max(1, S(1)), ink); old = SelectObject(dc, tip); MoveToEx(dc, cx - 3 * u, cy + 3 * u, nullptr); LineTo(dc, cx - 5 * u, cy + 5 * u); MoveToEx(dc, cx - 5 * u, cy + 5 * u, nullptr); LineTo(dc, cx - 1 * u, cy + 5 * u); MoveToEx(dc, cx - 5 * u, cy + 5 * u, nullptr); LineTo(dc, cx - 5 * u, cy + 1 * u); SelectObject(dc, old); DeleteObject(tip);
+        if (d->itemState & ODS_FOCUS) { RECT fr = r; InflateRect(&fr, -3, -3); DrawFocusRect(dc, &fr); }
+        return;
+    }
     if (id == kMainDays || id == kTrackDays || id == kMeowathonDays || id == kRoadDays || id == kDoubleFrom) {   // a small calendar button
         HBRUSH b = CreateSolidBrush(off ? g_p.bg : down ? g_p.line : hot ? g_p.hot : g_p.surface); FillRect(dc, &r, b); DeleteObject(b); HBRUSH fb = CreateSolidBrush(g_p.line); FrameRect(dc, &r, fb); DeleteObject(fb);
         const int w = S(14), h = S(14), cx = (r.left + r.right - w) / 2, cy = (r.top + r.bottom - h) / 2; RECT body{cx, cy + S(2), cx + w, cy + h}; HBRUSH ib = CreateSolidBrush(off ? g_p.muted : g_p.text); FrameRect(dc, &body, ib); RECT top{cx, cy + S(2), cx + w, cy + S(6)}; FillRect(dc, &top, ib);
@@ -949,9 +957,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     heading(3, L"EVENTS", M, y, 300); int ey = y + 26; static const wchar_t* rows[] = {L"Main event", L"Track event", L"Meowathon", L"Reward path"};
     for (int i = 0; i < 4; i++) {
         const EventRow& r = kEventRows[i]; const Slot& s = g_events.*r.slot; label(3, rows[i], M, ey, 120); combo_named(3, r.event, M + 124, ey, 220, r.all(), s.event);
-        HWND pick = button(3, L"", M + 354, ey, 34, 26, r.picker); { const int64_t at = (s.event.empty() ? now_ms() + int64_t(s.days) * kDayMs : s.end) / 60000 * 60000; SetWindowLongPtrW(pick, GWLP_USERDATA, LONG_PTR(at)); }
-        label(3, L"", M + 398, ey, cw - 398, r.ends);
-        ey += 32; if (i == 1) { button(3, L"Customise rewards...", M + 124, ey - 4, 170, 26, kRewards); ey += 28; }   // under the track event it belongs to
+        HWND pick = button(3, L"", M + 392, ey, 34, 26, r.picker); { const int64_t at = (s.event.empty() ? now_ms() + int64_t(s.days) * kDayMs : s.end) / 60000 * 60000; SetWindowLongPtrW(pick, GWLP_USERDATA, LONG_PTR(at)); }
+        if (i == 1) button(3, L"", M + 354, ey, 34, 26, kRewards);   // a pen: the rewards of this event
+        label(3, L"", M + 436, ey, cw - 436, r.ends);
+        ey += 32;
     }
     check(3, L"Arena Wipeout", M, ey, 140, kArena, g_events.arena);   // three to a row
     {   // Double Up is a daily window of time, on the local clock
@@ -965,10 +974,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     check(3, L"Carnival props", M + 364, ey, 180, kCarnival, g_events.carnival_props); ey += 32;
     label(3, L"Side worlds", M, ey, 120); g_side_pick = g_events.side_worlds.empty() ? default_side_worlds() : g_events.side_worlds;
     combo(3, kSideMode, M + 124, ey, 220, {L"Default rotation", L"Custom rotation", L"None"}, g_events.side_worlds == default_side_worlds() ? kSideDefault : g_events.side_worlds.empty() ? kSideNone : kSideCustom);
-    button(3, L"Choose worlds...", M + 364, ey - 2, 150, 28, kSideEdit); ey += 32;
-    label(3, L"Soccer zones", M, ey, 120); combo_named(3, kSoccer, M + 124, ey, 110, zone_rates(), g_events.soccer);
-    label(3, L"Firework zones", M + 250, ey, 112); combo_named(3, kFireworks, M + 364, ey, 110, zone_rates(), g_events.fireworks); ey += 32;
+    button(3, L"", M + 354, ey, 34, 26, kSideEdit); ey += 32;   // a pen: which worlds take turns
+
     label(3, L"Quest collectibles", M, ey, 120); { HWND c = make(3, L"COMBOBOX", L"", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_TABSTOP | WS_VSCROLL, M + 124, ey, 220, 340, kQuestItems); SendMessageW(c, CB_SETITEMHEIGHT, WPARAM(-1), S(20)); SendMessageW(c, CB_SETITEMHEIGHT, 0, S(22)); } ey += 32;
+    label(3, L"Soccer zones", M, ey, 120); combo_named(3, kSoccer, M + 124, ey, 220, zone_rates(), g_events.soccer); ey += 32;
+    label(3, L"Firework zones", M, ey, 120); combo_named(3, kFireworks, M + 124, ey, 220, zone_rates(), g_events.fireworks); ey += 32;
+    {   // what the two pen buttons do, when the mouse rests on them
+        HWND tips = CreateWindowExW(WS_EX_TOPMOST, TOOLTIPS_CLASSW, nullptr, WS_POPUP | TTS_NOPREFIX | TTS_ALWAYSTIP, 0, 0, 0, 0, g_win, nullptr, GetModuleHandleW(nullptr), nullptr);
+        for (auto [id, text] : {std::pair(kRewards, L"Customise the rewards"), std::pair(kSideEdit, L"Choose which worlds take turns")}) { TOOLINFOW ti{sizeof ti}; ti.uFlags = TTF_IDISHWND | TTF_SUBCLASS; ti.hwnd = g_win; ti.uId = UINT_PTR(GetDlgItem(g_win, id)); ti.lpszText = const_cast<wchar_t*>(text); SendMessageW(tips, TTM_ADDTOOLW, 0, LPARAM(&ti)); }
+    }
     show_events();
     // Assets
     heading(4, L"OTHER VERSIONS", M, y, 300); int ay = y + 24;
