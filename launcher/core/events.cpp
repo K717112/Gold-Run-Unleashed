@@ -116,17 +116,23 @@ Track generate_track(const std::string& event, int difficulty, uint32_t seed) {
     return t;
 }
 
+std::string track_warning(const Track& t) {   // not wrong, but past what has been tried in the game
+    if (t.steps.size() > size_t(kMaxSteps)) return "more than " + std::to_string(kMaxSteps) + " rewards: the game may not show the event";
+    if (t.character_tokens > kMaxTokens) return "more than " + std::to_string(kMaxTokens) + " tokens: the game may not show the event";
+    for (auto& s : t.steps) for (auto* r : {&s.free, &s.pass}) if (r->amount > kMaxAmount) return "an amount above " + std::to_string(kMaxAmount) + ": the game may not show the event";
+    return "";
+}
 std::string track_problem(const Track& t) {
     if (t.steps.size() < 2) return "there must be at least 2 rewards before the characters";
-    if (t.steps.size() > size_t(kMaxSteps)) return "there can be at most " + std::to_string(kMaxSteps) + " rewards";
+    if (t.steps.size() > size_t(kHardSteps)) return "there can be at most " + std::to_string(kHardSteps) + " rewards";
     int last = 0, n = 0;
     for (auto& s : t.steps) {
         const std::string at = "reward " + std::to_string(++n);
         if (s.tokens <= last) return at + " needs more tokens than the one before it"; last = s.tokens;
-        for (auto* r : {&s.free, &s.pass}) { if (!known(reward_types(), r->type)) return at + " has an unknown reward type: " + r->type; if (r->amount < 1 || r->amount > kMaxAmount) return at + " has an amount outside 1 to " + std::to_string(kMaxAmount); }
+        for (auto* r : {&s.free, &s.pass}) { if (!known(reward_types(), r->type)) return at + " has an unknown reward type: " + r->type; if (r->amount < 1 || r->amount > kHardNumber) return at + " has an amount outside 1 to " + std::to_string(kHardNumber); }
     }
     if (t.character_tokens <= last) return "the characters need more tokens than the last reward";
-    if (t.character_tokens > kMaxTokens) return "the characters need more than " + std::to_string(kMaxTokens) + " tokens";
+    if (t.character_tokens > kHardNumber) return "the characters need more than " + std::to_string(kHardNumber) + " tokens";
     if (!character_known(t.free_character)) return "unknown character: " + t.free_character;
     if (!character_known(t.pass_character)) return "unknown character: " + t.pass_character;
     if (t.free_character == t.pass_character) return "the two characters must be different";

@@ -29,10 +29,12 @@ struct Step { int tokens = 0; Reward free, pass; bool operator==(const Step&) co
 struct Track {   // a reward ladder: the steps, then a character for everyone and one for pass holders
     std::vector<Step> steps; int character_tokens = 0; std::string free_character, pass_character; bool operator==(const Track&) const = default;
 };
-constexpr int kMaxSteps = 60, kMaxTokens = 1000000, kMaxAmount = 100000;
+constexpr int kMaxSteps = 60, kMaxTokens = 1000000, kMaxAmount = 100000;   // above these the player is warned, the game may not take it
+constexpr int kHardSteps = 500, kHardNumber = 999999999;                     // above these it cannot be saved at all
 
 Track original_track(const std::string& event);                                   // the recorded Lava Escape rewards (Relic Rush's own are not known; it uses the same steps)
 Track generate_track(const std::string& event, int difficulty, uint32_t seed);    // 0 easy, 1 normal, 2 hard
+std::string track_warning(const Track& t);                                        // empty, or why the game may refuse it although it can be saved
 std::string track_problem(const Track& t);                                        // empty if the game can use it, otherwise what is wrong
 bool export_track(const std::filesystem::path& file, const Track& t, std::string& error);
 bool import_track(const std::filesystem::path& file, Track& t, std::string& error);

@@ -23,13 +23,13 @@ struct Editor {
     void label(const wchar_t* text, int x, int y, int w) { add(L"STATIC", text, SS_NOPREFIX, x, y, w, 16, kMuted, look.small_font); }
     void button(const wchar_t* text, int x, int y, int w, int id, HFONT f = nullptr) { add(L"BUTTON", text, BS_OWNERDRAW | WS_TABSTOP, x, y, w, 30, id, f); }
     HWND combo(int id, int x, int y, int w) { HWND c = add(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, x, y, w, 240, id); SendMessageW(c, CB_SETITEMHEIGHT, WPARAM(-1), S(20)); SendMessageW(c, CB_SETITEMHEIGHT, 0, S(22)); SetWindowTheme(c, look.dark ? L"DarkMode_CFD" : L"Explorer", nullptr); return c; }
-    void number(int id, int x, int y, int w) { HWND c = add(L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL | ES_NUMBER, x, y, w, 26, id); SendMessageW(c, EM_SETLIMITTEXT, 7, 0); SetWindowTheme(c, look.dark ? L"DarkMode_CFD" : L"Explorer", nullptr); }
+    void number(int id, int x, int y, int w) { HWND c = add(L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL | ES_NUMBER, x, y, w, 26, id); SendMessageW(c, EM_SETLIMITTEXT, 9, 0); SetWindowTheme(c, look.dark ? L"DarkMode_CFD" : L"Explorer", nullptr); }
 
     static std::wstring reward_text(const Reward& r) { std::string name = r.type; for (auto& t : reward_types()) if (r.type == t.id) name = t.name; return std::to_wstring(r.amount) + L"  " + wide(name); }
     std::wstring row(size_t i) const { const Step& s = track.steps[i]; return std::to_wstring(i + 1) + L"\t" + std::to_wstring(s.tokens) + L"\t" + reward_text(s.free) + L"\t" + reward_text(s.pass); }
     int selected() const { const int i = int(send(kSteps, LB_GETCURSEL)); return i >= 0 && i < int(track.steps.size()) ? i : -1; }
 
-    void show_problem() { const std::string p = track_problem(track); SetWindowTextW(item(kProblem), p.empty() ? L"" : wide("Not ready to save: " + p + ".").c_str()); EnableWindow(item(IDOK), p.empty()); InvalidateRect(item(IDOK), nullptr, FALSE); }
+    void show_problem() { const std::string p = track_problem(track), w = p.empty() ? track_warning(track) : ""; SetWindowTextW(item(kProblem), !p.empty() ? wide("Not ready to save: " + p + ".").c_str() : w.empty() ? L"" : wide("Warning: " + w + ".").c_str()); EnableWindow(item(IDOK), p.empty()); InvalidateRect(item(IDOK), nullptr, FALSE); }
     void show_step() {
         filling = true; const int i = selected(); for (int id : {int(kTokens), int(kFreeType), int(kFreeAmount), int(kPassType), int(kPassAmount), int(kRemove)}) EnableWindow(item(id), i >= 0);
         if (i >= 0) {
@@ -72,7 +72,7 @@ struct Editor {
             if (const std::string p = track_problem(track); !p.empty()) MessageBoxW(win, wide("Fix this first: " + p + ".").c_str(), L"Export rewards", MB_ICONWARNING);
             else if (auto f = ask_file(true); !f.empty() && !export_track(f, track, err)) MessageBoxW(win, wide("The rewards could not be exported: " + err + ".").c_str(), L"Export rewards", MB_ICONWARNING); }
         else if (id == kAdd) {   // a copy of the chosen one, halfway to the next
-            if (track.steps.size() >= size_t(kMaxSteps)) { MessageBoxW(win, (L"There can be at most " + std::to_wstring(kMaxSteps) + L" rewards.").c_str(), L"Rewards", MB_ICONINFORMATION); return; }
+            if (track.steps.size() >= size_t(kHardSteps)) { MessageBoxW(win, (L"There can be at most " + std::to_wstring(kHardSteps) + L" rewards.").c_str(), L"Rewards", MB_ICONINFORMATION); return; }
             const int i = selected(); Step s = i >= 0 ? track.steps[size_t(i)] : Step{0, {"bar-gold", 50}, {"bar-gold", 800}}; const int next = i + 1 < int(track.steps.size()) ? track.steps[size_t(i + 1)].tokens : track.character_tokens;
             s.tokens += std::max(1, (next - s.tokens) / 2); track.steps.insert(track.steps.begin() + i + 1, s); show_all(i + 1); }
         else if (id == kRemove) { if (const int i = selected(); i >= 0) { track.steps.erase(track.steps.begin() + i); show_all(i); } }
