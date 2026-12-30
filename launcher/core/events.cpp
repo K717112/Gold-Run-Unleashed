@@ -118,7 +118,6 @@ Track generate_track(const std::string& event, int difficulty, uint32_t seed) {
 }
 
 std::string track_warning(const Track& t) {   // not wrong, but past what has been tried in the game
-    for (auto& s : t.steps) if (s.free.type == "character" || s.pass.type == "character") return "a character in the middle of the ladder has not been tried: the game may not show the event";
     if (t.steps.size() > size_t(kMaxSteps)) return "more than " + std::to_string(kMaxSteps) + " rewards: the game may not show the event";
     if (t.character_tokens > kMaxTokens) return "more than " + std::to_string(kMaxTokens) + " tokens: the game may not show the event";
     for (auto& s : t.steps) for (auto* r : {&s.free, &s.pass}) if (r->type != "character" && r->amount == 0) return "an amount of 0 has not been tried: the game may not show the event";
