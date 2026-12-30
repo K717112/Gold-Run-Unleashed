@@ -37,7 +37,7 @@ const std::vector<Named>& zone_rates() { static const std::vector<Named> v = {{"
 const std::vector<Named>& shop_offers() { static const std::vector<Named> v = {{"ultimate", "Ultimate Bundle"}, {"mega", "Mega Sale"}, {"vip", "VIP Characters"}, {"worlds", "All Worlds"}}; return v; }
 const std::vector<Named>& reward_types() {
     static const std::vector<Named> v = {{"bar-gold", "Gold"}, {"diamond", "Diamonds"}, {"dynamite", "Dynamite"}, {"magnet", "Magnet"}, {"helmet", "Helmet"}, {"plane", "Plane"}, {"doubler", "Doubler"},
-        {"lucky-cards", "Lucky Cards"}, {"free-vault", "Vault"}, {"diamond-vault", "Diamond Vault"}}; return v; }
+        {"lucky-cards", "Lucky Cards"}, {"free-vault", "Vault"}, {"diamond-vault", "Diamond Vault"}, {"character", "Character"}}; return v; }
 const std::vector<std::string>& track_characters() {
     static const std::vector<std::string> v = {"agent_tom", "aqua_hank", "astronaut_tom", "biker_tom", "bright_angela", "bunny_beauty_angela", "camo_tom", "captain_tom", "carnival_angela", "carnival_tom", "champion_tom",
         "chang_e_angela", "cowboy_angela", "cowboy_tom", "cyber_angela", "cyclist_angela", "digi_angela", "dino_tom", "elf_angela", "explorer_hank", "farming_ginger", "fireman_tom", "flower_becca", "football_tom", "general_tom",
@@ -56,13 +56,13 @@ namespace {
 bool known(const std::vector<Named>& v, const std::string& id) { return std::any_of(v.begin(), v.end(), [&](const Named& n) { return id == n.id; }); }
 bool character_known(const std::string& id) { auto& v = track_characters(); return std::find(v.begin(), v.end(), id) != v.end(); }
 
-json to_json(const Reward& r) { return {{"type", r.type}, {"amount", r.amount}}; }
+json to_json(const Reward& r) { json j = {{"type", r.type}, {"amount", r.amount}}; if (r.type == "character") j["character"] = r.character; return j; }
 void write_track(json& j, const Track& t) {
     json steps = json::array(); for (auto& s : t.steps) steps.push_back({{"tokens", s.tokens}, {"free", to_json(s.free)}, {"pass", to_json(s.pass)}});
     j["steps"] = steps; j["character_tokens"] = t.character_tokens; j["free_character"] = t.free_character; j["pass_character"] = t.pass_character;
 }
 Track read_track(const json& j) {   // throws json::exception on wrong types
-    auto reward = [](const json& r) { Reward o; o.type = r.at("type").get<std::string>(); o.amount = r.value("amount", 1); return o; };
+    auto reward = [](const json& r) { Reward o; o.type = r.at("type").get<std::string>(); o.amount = r.value("amount", 1); o.character = r.value("character", std::string()); return o; };
     Track t; for (auto& s : j.at("steps")) t.steps.push_back({s.at("tokens").get<int>(), reward(s.at("free")), reward(s.at("pass"))});
     t.character_tokens = j.at("character_tokens").get<int>(); t.free_character = j.at("free_character").get<std::string>(); t.pass_character = j.at("pass_character").get<std::string>(); return t;
 }
@@ -117,6 +117,7 @@ Track generate_track(const std::string& event, int difficulty, uint32_t seed) {
 }
 
 std::string track_warning(const Track& t) {   // not wrong, but past what has been tried in the game
+    for (auto& s : t.steps) if (s.free.type == "character" || s.pass.type == "character") return "a character in the middle of the ladder has not been tried: the game may not show the event";
     if (t.steps.size() > size_t(kMaxSteps)) return "more than " + std::to_string(kMaxSteps) + " rewards: the game may not show the event";
     if (t.character_tokens > kMaxTokens) return "more than " + std::to_string(kMaxTokens) + " tokens: the game may not show the event";
     for (auto& s : t.steps) for (auto* r : {&s.free, &s.pass}) if (r->amount > kMaxAmount) return "an amount above " + std::to_string(kMaxAmount) + ": the game may not show the event";
@@ -129,7 +130,7 @@ std::string track_problem(const Track& t) {
     for (auto& s : t.steps) {
         const std::string at = "reward " + std::to_string(++n);
         if (s.tokens <= last) return at + " needs more tokens than the one before it"; last = s.tokens;
-        for (auto* r : {&s.free, &s.pass}) { if (!known(reward_types(), r->type)) return at + " has an unknown reward type: " + r->type; if (r->amount < 1 || r->amount > kHardNumber) return at + " has an amount outside 1 to " + std::to_string(kHardNumber); }
+        for (auto* r : {&s.free, &s.pass}) { if (!known(reward_types(), r->type)) return at + " has an unknown reward type: " + r->type; if (r->type == "character") { if (!character_known(r->character)) return at + " has an unknown character: " + r->character; continue; } if (r->amount < 1 || r->amount > kHardNumber) return at + " has an amount outside 1 to " + std::to_string(kHardNumber); }
     }
     if (t.character_tokens <= last) return "the characters need more tokens than the last reward";
     if (t.character_tokens > kHardNumber) return "the characters need more than " + std::to_string(kHardNumber) + " tokens";

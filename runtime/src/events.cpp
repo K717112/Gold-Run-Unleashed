@@ -51,7 +51,8 @@ json track(const Slot& s, const json& plan) {
         if (tokens <= reached) return; steps.push_back({{"tRTU", tokens - reached}, {"fRT", ft}, {"fRA", fa}, {"sRT", pt}, {"sRA", pa}}); reached = tokens; };
     for (auto& e : p.value("steps", json::array())) {
         const json f = e.value("free", json::object()), h = e.value("pass", json::object());
-        add(number_at(e, "tokens", 0), text_at(f, "type"), std::to_string(number_at(f, "amount", 1)), text_at(h, "type"), std::to_string(number_at(h, "amount", 1)));
+        auto amount = [](const json& r) { return text_at(r, "type") == "character" ? text_at(r, "character") : std::to_string(number_at(r, "amount", 1)); };   // a character is given by its name
+        add(number_at(e, "tokens", 0), text_at(f, "type"), amount(f), text_at(h, "type"), amount(h));
     }
     add(number_at(p, "character_tokens", 0), "character", text_at(p, "free_character"), "character", text_at(p, "pass_character"));
     if (steps.size() < 3 || steps.back()["fRT"] != "character" || text_at(p, "free_character").empty() || text_at(p, "pass_character").empty()) return nullptr;

@@ -3,11 +3,12 @@
 #include <uxtheme.h>
 #include <algorithm>
 #include <iterator>
+#include <tuple>
 
 using namespace gru_launcher;
 
 namespace {
-enum { kDifficulty = 2001, kGenerate, kOriginal, kImport, kExport, kSteps, kTokens, kFreeType, kFreeAmount, kPassType, kPassAmount, kAdd, kRemove, kCharTokens, kFreeChar, kPassChar, kProblem, kMuted };
+enum { kDifficulty = 2001, kGenerate, kOriginal, kImport, kExport, kSteps, kTokens, kFreeType, kFreeAmount, kPassType, kPassAmount, kAdd, kRemove, kCharTokens, kFreeChar, kPassChar, kProblem, kMuted, kFreeStepChar, kPassStepChar };
 
 struct Editor {
     const WindowLook& look; std::string event; Track track; HWND win = nullptr; bool filling = false, done = false, saved = false;
@@ -25,18 +26,24 @@ struct Editor {
     HWND combo(int id, int x, int y, int w) { HWND c = add(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, x, y, w, 240, id); SendMessageW(c, CB_SETITEMHEIGHT, WPARAM(-1), S(20)); SendMessageW(c, CB_SETITEMHEIGHT, 0, S(22)); SetWindowTheme(c, look.dark ? L"DarkMode_CFD" : L"Explorer", nullptr); return c; }
     void number(int id, int x, int y, int w) { HWND c = add(L"EDIT", L"", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL | ES_NUMBER, x, y, w, 26, id); SendMessageW(c, EM_SETLIMITTEXT, 9, 0); SetWindowTheme(c, look.dark ? L"DarkMode_CFD" : L"Explorer", nullptr); }
 
-    static std::wstring reward_text(const Reward& r) { std::string name = r.type; for (auto& t : reward_types()) if (r.type == t.id) name = t.name; return std::to_wstring(r.amount) + L"  " + wide(name); }
+    static std::wstring reward_text(const Reward& r) { if (r.type == "character") return wide(character_name(r.character)) + L"  (character)"; std::string name = r.type; for (auto& t : reward_types()) if (r.type == t.id) name = t.name; return std::to_wstring(r.amount) + L"  " + wide(name); }
     std::wstring row(size_t i) const { const Step& s = track.steps[i]; return std::to_wstring(i + 1) + L"\t" + std::to_wstring(s.tokens) + L"\t" + reward_text(s.free) + L"\t" + reward_text(s.pass); }
     int selected() const { const int i = int(send(kSteps, LB_GETCURSEL)); return i >= 0 && i < int(track.steps.size()) ? i : -1; }
 
     void show_problem() { const std::string p = track_problem(track), w = p.empty() ? track_warning(track) : ""; SetWindowTextW(item(kProblem), !p.empty() ? wide("Not ready to save: " + p + ".").c_str() : w.empty() ? L"" : wide("Warning: " + w + ".").c_str()); EnableWindow(item(IDOK), p.empty()); InvalidateRect(item(IDOK), nullptr, FALSE); }
     void show_step() {
-        filling = true; const int i = selected(); for (int id : {int(kTokens), int(kFreeType), int(kFreeAmount), int(kPassType), int(kPassAmount), int(kRemove)}) EnableWindow(item(id), i >= 0);
+        filling = true; const int i = selected(); for (int id : {int(kTokens), int(kFreeType), int(kFreeAmount), int(kPassType), int(kPassAmount), int(kFreeStepChar), int(kPassStepChar), int(kRemove)}) EnableWindow(item(id), i >= 0);
         if (i >= 0) {
             const Step& s = track.steps[size_t(i)]; SetDlgItemInt(win, kTokens, UINT(s.tokens), FALSE); SetDlgItemInt(win, kFreeAmount, UINT(s.free.amount), FALSE); SetDlgItemInt(win, kPassAmount, UINT(s.pass.amount), FALSE);
             for (size_t t = 0; t < reward_types().size(); t++) { if (s.free.type == reward_types()[t].id) send(kFreeType, CB_SETCURSEL, t); if (s.pass.type == reward_types()[t].id) send(kPassType, CB_SETCURSEL, t); }
+            auto& c = track_characters(); send(kFreeStepChar, CB_SETCURSEL, 0); send(kPassStepChar, CB_SETCURSEL, 0);
+            for (size_t k = 0; k < c.size(); k++) { if (c[k] == s.free.character) send(kFreeStepChar, CB_SETCURSEL, k); if (c[k] == s.pass.character) send(kPassStepChar, CB_SETCURSEL, k); }
         }
-        filling = false;
+        filling = false; sync_types();
+    }
+    void sync_types() {   // a character is chosen by name instead of an amount
+        for (auto [type, amount, pick] : {std::tuple(int(kFreeType), int(kFreeAmount), int(kFreeStepChar)), std::tuple(int(kPassType), int(kPassAmount), int(kPassStepChar))}) {
+            const LRESULT t = send(type, CB_GETCURSEL); const bool character = t >= 0 && std::string(reward_types()[size_t(t)].id) == "character"; ShowWindow(item(amount), character ? SW_HIDE : SW_SHOW); ShowWindow(item(pick), character ? SW_SHOW : SW_HIDE); }
     }
     void show_all(int select) {
         filling = true; send(kSteps, WM_SETREDRAW, FALSE); send(kSteps, LB_RESETCONTENT); for (size_t i = 0; i < track.steps.size(); i++) send(kSteps, LB_ADDSTRING, 0, LPARAM(row(i).c_str()));
@@ -48,11 +55,13 @@ struct Editor {
     void read_controls() {   // every change counts at once; nothing is final until Save
         if (filling) return; auto value = [&](int id) { return int(std::min(GetDlgItemInt(win, id, nullptr, FALSE), UINT(9999999))); }; auto type = [&](int id) { return std::string(reward_types()[size_t(std::max<LRESULT>(0, send(id, CB_GETCURSEL)))].id); };
         if (const int i = selected(); i >= 0) {
-            Step& s = track.steps[size_t(i)]; const Step n{value(kTokens), {type(kFreeType), value(kFreeAmount)}, {type(kPassType), value(kPassAmount)}};
+            Step& s = track.steps[size_t(i)]; auto& chars = track_characters();
+            auto reward = [&](int type_id, int amount_id, int pick_id) { Reward r{type(type_id), value(amount_id)}; if (r.type == "character") { r.amount = 1; const LRESULT k = send(pick_id, CB_GETCURSEL); r.character = chars[size_t(std::max<LRESULT>(0, k))]; } return r; };
+            const Step n{value(kTokens), reward(kFreeType, kFreeAmount, kFreeStepChar), reward(kPassType, kPassAmount, kPassStepChar)};
             if (!(n == s)) { s = n; filling = true; send(kSteps, LB_DELETESTRING, WPARAM(i)); send(kSteps, LB_INSERTSTRING, WPARAM(i), LPARAM(row(size_t(i)).c_str())); send(kSteps, LB_SETCURSEL, WPARAM(i)); filling = false; }
         }
         auto& c = track_characters(); track.character_tokens = value(kCharTokens); if (LRESULT a = send(kFreeChar, CB_GETCURSEL); a >= 0) track.free_character = c[size_t(a)]; if (LRESULT b = send(kPassChar, CB_GETCURSEL); b >= 0) track.pass_character = c[size_t(b)];
-        show_problem();
+        sync_types(); show_problem();
     }
     std::filesystem::path ask_file(bool save) {
         wchar_t file[MAX_PATH] = L""; if (save) wcscpy(file, event == "relic-rush" ? L"Relic Rush rewards.json" : L"Lava Escape rewards.json");
@@ -62,7 +71,7 @@ struct Editor {
     void command(int id, int code) {
         std::string err;
         if (code == EN_CHANGE && (id == kTokens || id == kFreeAmount || id == kPassAmount || id == kCharTokens)) read_controls();
-        else if (code == CBN_SELCHANGE && (id == kFreeType || id == kPassType || id == kFreeChar || id == kPassChar)) read_controls();
+        else if (code == CBN_SELCHANGE && (id == kFreeType || id == kPassType || id == kFreeChar || id == kPassChar || id == kFreeStepChar || id == kPassStepChar)) read_controls();
         else if (code == LBN_SELCHANGE && id == kSteps) show_step();
         else if (code != BN_CLICKED) return;
         else if (id == kGenerate) { track = generate_track(event, int(send(kDifficulty, CB_GETCURSEL)), uint32_t(GetTickCount64() * 2654435761u)); show_all(0); }
@@ -86,8 +95,9 @@ struct Editor {
         HWND l = add(L"LISTBOX", L"", WS_BORDER | WS_VSCROLL | WS_TABSTOP | LBS_NOTIFY | LBS_USETABSTOPS | LBS_NOINTEGRALHEIGHT, 20, 80, w - 40, 230, kSteps); SetWindowTheme(l, look.dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
         SendMessageW(l, LB_SETITEMHEIGHT, 0, S(20)); { HDC dc = GetDC(l); HGDIOBJ o = SelectObject(dc, look.font); SIZE z{}; GetTextExtentPoint32W(dc, L"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", 52, &z); SelectObject(dc, o); ReleaseDC(l, dc);
             const double unit = z.cx / 52.0 / 4; int stops[] = {int(S(38) / unit), int(S(158) / unit), int(S(358) / unit)}; SendMessageW(l, LB_SETTABSTOPS, 3, LPARAM(stops)); }   // tab stops count in quarters of an average letter
-        label(L"TOKENS", 20, 322, 80); label(L"FOR EVERYONE", 112, 322, 150); label(L"WITH THE PASS", 324, 322, 150);
-        number(kTokens, 20, 340, 80); combo(kFreeType, 112, 340, 130); number(kFreeAmount, 248, 340, 64); combo(kPassType, 324, 340, 130); number(kPassAmount, 460, 340, 64);
+        label(L"TOKENS", 20, 322, 80); label(L"FOR EVERYONE", 112, 322, 150); label(L"WITH THE PASS", 356, 322, 150);
+        number(kTokens, 20, 340, 80); combo(kFreeType, 112, 340, 108); number(kFreeAmount, 226, 340, 64); combo(kFreeStepChar, 226, 340, 118); combo(kPassType, 356, 340, 108); number(kPassAmount, 470, 340, 64); combo(kPassStepChar, 470, 340, 118);
+        for (int id : {int(kFreeStepChar), int(kPassStepChar)}) { SendMessageW(item(id), CB_SETDROPPEDWIDTH, WPARAM(S(210)), 0); for (auto& c : track_characters()) send(id, CB_ADDSTRING, 0, LPARAM(wide(character_name(c)).c_str())); }
         for (auto& t : reward_types()) for (int id : {int(kFreeType), int(kPassType)}) send(id, CB_ADDSTRING, 0, LPARAM(wide(t.name).c_str()));
         button(L"Add reward", 20, 376, 110, kAdd); button(L"Remove", 138, 376, 100, kRemove);
         label(L"LAST: A CHARACTER.  TOKENS", 20, 422, 190); label(L"FOR EVERYONE", 212, 422, 150); label(L"WITH THE PASS", 396, 422, 150);

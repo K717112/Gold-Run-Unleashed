@@ -24,7 +24,7 @@ const std::vector<Named>& reward_types();
 const std::vector<std::string>& track_characters();
 std::string character_name(const std::string& id);   // "skater_becca" -> "Skater Becca"
 
-struct Reward { std::string type = "bar-gold"; int amount = 1; bool operator==(const Reward&) const = default; };
+struct Reward { std::string type = "bar-gold"; int amount = 1; std::string character; bool operator==(const Reward&) const = default; };   // character: the outfit, when the type is "character"
 struct Step { int tokens = 0; Reward free, pass; bool operator==(const Step&) const = default; };   // tokens: counted from the start of the event
 struct Track {   // a reward ladder: the steps, then a character for everyone and one for pass holders
     std::vector<Step> steps; int character_tokens = 0; std::string free_character, pass_character; bool operator==(const Track&) const = default;
