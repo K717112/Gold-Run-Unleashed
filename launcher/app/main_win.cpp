@@ -135,7 +135,7 @@ void apply_theme() {
     g_bg_brush = CreateSolidBrush(g_p.bg); g_surface_brush = CreateSolidBrush(g_p.surface);
     SetClassLongPtrW(g_win, GCLP_HBRBACKGROUND, LONG_PTR(g_bg_brush));
     const wchar_t* combo_theme = g_p.dark ? L"DarkMode_CFD" : L"Explorer"; const wchar_t* list_theme = g_p.dark ? L"DarkMode_Explorer" : L"Explorer";
-    for (int id : {kApi, kRatio, kMode, kScale, kRender, kAA, kAds, kPurchases, kTheme, kAccent, kChannel, kMainEvent, kTrackEvent, kMeowathon, kRoad, kMainDays, kTrackDays, kMeowathonDays, kRoadDays, kDoubleUp, kCity, kQuestItems, kSoccer, kFireworks, kSideMode}) if (HWND c = GetDlgItem(g_win, id)) SetWindowTheme(c, combo_theme, nullptr);
+    for (int id : {kApi, kRatio, kMode, kScale, kRender, kAA, kAds, kPurchases, kTheme, kAccent, kChannel, kMainEvent, kTrackEvent, kMeowathon, kRoad, kDoubleUp, kCity, kQuestItems, kSoccer, kFireworks, kSideMode}) if (HWND c = GetDlgItem(g_win, id)) SetWindowTheme(c, combo_theme, nullptr);
     for (int id : {kName, kModId, kAuthor, kDescription}) if (HWND c = GetDlgItem(g_win, id)) SetWindowTheme(c, combo_theme, nullptr);
     for (int id : {kAssetList, kAssetPicks}) if (HWND c = GetDlgItem(g_win, id)) SetWindowTheme(c, list_theme, nullptr);
     dark_menus(g_p.dark);
@@ -349,17 +349,31 @@ void sync_widescreen() {
 }
 
 // ---- the Events tab
-constexpr int kDays[] = {1, 2, 3, 5, 7, 10, 14, 21, 30};
-struct EventRow { int event, days, ends; Slot Events::*slot; const std::vector<Named>& (*all)(); };
+constexpr int64_t kDayMs = 86400000;
+struct EventRow { int event, picker, ends; Slot Events::*slot; const std::vector<Named>& (*all)(); };   // picker: the date and time it ends
 const EventRow kEventRows[] = {{kMainEvent, kMainDays, kMainEnds, &Events::main, main_events}, {kTrackEvent, kTrackDays, kTrackEnds, &Events::track, track_events},
                                {kMeowathon, kMeowathonDays, kMeowathonEnds, &Events::meowathon, meowathon_editions}, {kRoad, kRoadDays, kRoadEnds, &Events::road, road_events}};
 int64_t now_ms() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
-std::wstring ends_text(const Slot& s) {   // when the current round is over, in local time
-    if (s.event.empty()) return L""; const int64_t length = s.days * int64_t(86400000), now = now_ms(), first = std::min(s.started, now), end = first + ((now - first) / length + 1) * length;
-    const std::time_t t = std::time_t(end / 1000); wchar_t b[64] = L""; if (const std::tm* l = std::localtime(&t)) std::wcsftime(b, 64, L"until %d %b, %H:%M", l); return b;
+constexpr int64_t kEpochToFiletime = 11644473600000LL;
+SYSTEMTIME local_from_ms(int64_t ms) {   // the picker shows local time
+    ULARGE_INTEGER u; u.QuadPart = uint64_t(ms + kEpochToFiletime) * 10000; FILETIME ft{u.LowPart, u.HighPart}; SYSTEMTIME utc{}, local{}; FileTimeToSystemTime(&ft, &utc);
+    if (!SystemTimeToTzSpecificLocalTime(nullptr, &utc, &local)) local = utc; return local;
+}
+int64_t ms_from_local(const SYSTEMTIME& local) {
+    SYSTEMTIME utc{}; if (!TzSpecificLocalTimeToSystemTime(nullptr, &local, &utc)) utc = local; FILETIME ft{}; SystemTimeToFileTime(&utc, &ft); ULARGE_INTEGER u; u.LowPart = ft.dwLowDateTime; u.HighPart = ft.dwHighDateTime;
+    return int64_t(u.QuadPart / 10000) - kEpochToFiletime;
+}
+int64_t picked_end(int id) { SYSTEMTIME st{}; if (SendDlgItemMessageW(g_win, id, DTM_GETSYSTEMTIME, 0, LPARAM(&st)) != GDT_VALID) return 0; st.wSecond = 0; st.wMilliseconds = 0; return ms_from_local(st); }
+void show_end(int id, int64_t ms) {   // only when it differs, so that nothing is moved under the player's hands
+    if (ms <= 0 || picked_end(id) / 60000 == ms / 60000) return; SYSTEMTIME st = local_from_ms(ms); st.wSecond = 0; st.wMilliseconds = 0; SendDlgItemMessageW(g_win, id, DTM_SETSYSTEMTIME, GDT_VALID, LPARAM(&st));
+}
+void limit_ends() { SYSTEMTIME range[2] = {local_from_ms(now_ms()), {}}; for (auto& r : kEventRows) SendDlgItemMessageW(g_win, r.picker, DTM_SETRANGE, GDTR_MIN, LPARAM(range)); }   // never a date in the past
+std::wstring ends_text(const Slot& s) {   // how long is left
+    if (s.event.empty()) return L""; const int64_t left = s.end - now_ms(); if (left <= 0) return L"ended"; const int64_t mins = left / 60000, days = mins / 1440, hours = mins % 1440 / 60, m = mins % 60;
+    wchar_t b[64]; if (days > 0) swprintf(b, 64, L"%lld d %lld h left", (long long)days, (long long)hours); else if (hours > 0) swprintf(b, 64, L"%lld h %lld min left", (long long)hours, (long long)m); else swprintf(b, 64, L"%lld min left", (long long)m); return b;
 }
 void show_events() {
-    for (auto& r : kEventRows) if (HWND c = GetDlgItem(g_win, r.ends)) { SetWindowTextW(c, ends_text(g_events.*r.slot).c_str()); EnableWindow(GetDlgItem(g_win, r.days), !(g_events.*r.slot).event.empty()); }
+    for (auto& r : kEventRows) if (HWND c = GetDlgItem(g_win, r.ends)) { SetWindowTextW(c, ends_text(g_events.*r.slot).c_str()); const Slot& s = g_events.*r.slot; EnableWindow(GetDlgItem(g_win, r.picker), !s.event.empty()); if (!s.event.empty()) show_end(r.picker, s.end); }
     bool any = false; for (auto& r : kEventRows) any |= !(g_events.*r.slot).event.empty(); if (HWND c = GetDlgItem(g_win, kRestartEvents)) { EnableWindow(c, any); InvalidateRect(c, nullptr, FALSE); }
     if (HWND c = GetDlgItem(g_win, kRewards)) { EnableWindow(c, !g_events.track.event.empty()); InvalidateRect(c, nullptr, FALSE); }
 }
@@ -390,10 +404,16 @@ std::string chosen(int id, const std::vector<Named>& all) { return all[size_t(st
 void read_events() {   // changing an event or how long it lasts starts it from now
     if (!GetDlgItem(g_win, kMainEvent)) return; bool changed = false;
     for (auto& r : kEventRows) {
-        Slot& s = g_events.*r.slot; const std::string event = r.all()[size_t(std::max(0, sel(r.event)))].id; const int days = kDays[std::clamp(sel(r.days), 0, int(std::size(kDays)) - 1)];
-        if (event == s.event && days == s.days) continue;
-        if (r.slot == &Events::track && !event.empty() && event != s.event) { const std::string other = event == "relic-rush" ? "lava-escape" : "relic-rush"; if (g_events.rewards == original_track(other)) g_events.rewards = original_track(event); }   // the player's own rewards are kept
-        s = {event, days, now_ms()}; changed = true;
+        Slot& s = g_events.*r.slot; const std::string event = r.all()[size_t(std::max(0, sel(r.event)))].id; const int64_t now = now_ms(), end = picked_end(r.picker);
+        if (event != s.event) {   // a new choice starts now and ends after its usual length; the date can be moved after that
+            const int64_t length = int64_t(s.days) * kDayMs;
+            if (r.slot == &Events::track && !event.empty()) { const std::string other = event == "relic-rush" ? "lava-escape" : "relic-rush"; if (g_events.rewards == original_track(other)) g_events.rewards = original_track(event); }   // the player's own rewards are kept
+            s = event.empty() ? Slot{"", s.days, 0, 0} : Slot{event, s.days, now, (now + length) / 60000 * 60000}; changed = true; show_end(r.picker, s.end); continue;
+        }
+        if (!event.empty() && end > 0 && end / 60000 != s.end / 60000) {   // the date or time was moved
+            if (end <= now) { show_end(r.picker, s.end); continue; }
+            s.end = end; changed = true;
+        }
     }
     const std::set<std::string> side = wanted_worlds();
     for (auto& f : g_lists) if (const int look = sel(f.id); look != f.at && look >= 0 && look < int(f.list.size())) {   // only when it was changed: the APK of the one in use may be missing for now
@@ -756,7 +776,12 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_CTLCOLORLISTBOX: case WM_CTLCOLOREDIT: { HDC dc = HDC(wp); SetBkColor(dc, g_p.surface); SetTextColor(dc, g_p.text); return LRESULT(g_surface_brush); }
         case WM_MEASUREITEM: { auto* mi = reinterpret_cast<MEASUREITEMSTRUCT*>(lp); if (mi->CtlID == kModList) { mi->itemHeight = UINT(S(kRow)); return TRUE; } break; }
         case WM_DRAWITEM: { auto* di = reinterpret_cast<DRAWITEMSTRUCT*>(lp); if (di->CtlID == kModList) draw_mod_row(di); else if (di->CtlID == kAssetPicks) draw_asset_row(di); else if (di->CtlID == kCity || di->CtlID == kQuestItems) draw_city(di); else if (di->CtlID == kAssetList) draw_source(di); else draw_button(di); return TRUE; }
-        case WM_TIMER: { { static std::string heard; if (changed_file(g_layout.settings() / "audio.json", heard)) {   // the game changed the volume: show it here too
+        case WM_NOTIFY: if (reinterpret_cast<NMHDR*>(lp)->code == DTN_DATETIMECHANGE) { read_events(); return 0; } break;
+        case WM_TIMER: {
+            { static ULONGLONG checked_at = 0; if (GetTickCount64() - checked_at > 20000) {   // an event whose end has come is switched off here too, the way the game does it
+                checked_at = GetTickCount64(); if (GetDlgItem(g_win, kMainEvent)) { limit_ends(); if (expire_events(g_events, now_ms())) { for (auto& r : kEventRows) { SendDlgItemMessageW(g_win, r.event, CB_SETCURSEL, 0, 0); for (size_t i = 0; i < r.all().size(); i++) if (r.all()[i].id == (g_events.*r.slot).event) SendDlgItemMessageW(g_win, r.event, CB_SETCURSEL, i, 0); }
+                    save_events_ui(); } show_events(); } } }
+            {  static std::string heard; if (changed_file(g_layout.settings() / "audio.json", heard)) {   // the game changed the volume: show it here too
               { g_audio = load_audio(g_layout); for (int k = 0; k < 2; k++) { const int id = k ? kSfxVol : kMusicVol, v = k ? g_audio.sfx : g_audio.music; SendMessageW(GetDlgItem(h, id), TBM_SETPOS, TRUE, v); set_pct(k ? kSfxPct : kMusicPct, v); } } } } { static std::string seen; if (game_running() && changed_file(g_layout.settings() / "launcher.json", seen)) { const LauncherSettings now = load_launcher(g_layout);
               { static const char* offers[] = {"give", "ask", "off"}; for (int k = 0; k < 2; k++) { std::string& mine = k ? g_set.purchases : g_set.ads; const std::string& theirs = k ? now.purchases : now.ads; if (mine != theirs) { mine = theirs; if (GetDlgItem(g_win, k ? kPurchases : kAds)) SendDlgItemMessageW(g_win, k ? kPurchases : kAds, CB_SETCURSEL, theirs == "off" ? 2 : theirs == "ask" ? 1 : 0, 0); } } (void)offers; }
               if (now.discord_presence != g_set.discord_presence) { g_set.discord_presence = now.discord_presence; if (HWND c = GetDlgItem(g_win, kDiscord)) { SetWindowLongPtrW(c, GWLP_USERDATA, now.discord_presence ? 1 : 0); InvalidateRect(c, nullptr, FALSE); } } } } { static std::string seen_g; if (game_running() && changed_file(g_layout.settings() / "graphics.json", seen_g)) { const Graphics now = load_graphics(g_layout); g_gfx.window_mode = now.window_mode; if (GetDlgItem(g_win, kMode)) SendDlgItemMessageW(g_win, kMode, CB_SETCURSEL, now.window_mode == "windowed" ? 0 : 1, 0);   // the game's Settings page changed a graphics choice: the launcher follows, so saving here does not undo it
@@ -837,7 +862,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     if (std::filesystem::exists(g_layout.program / "GoldRunUnleashed.install")) {   // set up by the installer: the program lives in its own folder and the player's data in local app data
         const wchar_t* la = _wgetenv(L"LOCALAPPDATA"); if (la && *la) { g_layout.root = std::filesystem::path(la) / "Gold Run Unleashed"; g_layout.installed = true; } }
     std::string err; if (!g_layout.create(err)) { MessageBoxW(nullptr, widen("This folder is not writable. Move Gold Run: Unleashed somewhere you can write to.\n\n" + err).c_str(), L"Gold Run: Unleashed", MB_ICONERROR); return 1; }
-    INITCOMMONCONTROLSEX icc{sizeof icc, ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES | ICC_BAR_CLASSES}; InitCommonControlsEx(&icc);
+    INITCOMMONCONTROLSEX icc{sizeof icc, ICC_PROGRESS_CLASS | ICC_STANDARD_CLASSES | ICC_BAR_CLASSES | ICC_DATE_CLASSES}; InitCommonControlsEx(&icc);
     g_font = font(10, FW_NORMAL); g_bold = font(10, FW_SEMIBOLD); g_big = font(13, FW_SEMIBOLD); g_small = font(8, FW_SEMIBOLD);
     g_gfx = load_graphics(g_layout); g_audio = load_audio(g_layout); g_set = load_launcher(g_layout); g_events = load_events(g_layout); load_banner(); g_p = make_palette(g_set.theme, g_set.accent);
     g_bg_brush = CreateSolidBrush(g_p.bg); g_surface_brush = CreateSolidBrush(g_p.surface);
@@ -910,8 +935,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     heading(3, L"EVENTS", M, y, 300); int ey = y + 26; static const wchar_t* rows[] = {L"Main event", L"Track event", L"Meowathon", L"Reward path"};
     for (int i = 0; i < 4; i++) {
         const EventRow& r = kEventRows[i]; const Slot& s = g_events.*r.slot; label(3, rows[i], M, ey, 120); combo_named(3, r.event, M + 124, ey, 220, r.all(), s.event);
-        int di = 4; for (int d = 0; d < int(std::size(kDays)); d++) if (kDays[d] == s.days) di = d;
-        combo(3, r.days, M + 354, ey, 92, {L"1 day", L"2 days", L"3 days", L"5 days", L"7 days", L"10 days", L"14 days", L"21 days", L"30 days"}, di); label(3, L"", M + 456, ey, cw - 456, r.ends); ey += 32;
+        HWND pick = make(3, L"SysDateTimePick32", L"", WS_TABSTOP | DTS_UPDOWN, M + 354, ey, 190, 26, r.picker); SendMessageW(pick, DTM_SETFORMATW, 0, LPARAM(L"d MMM yyyy,  HH:mm"));
+        { SYSTEMTIME st = local_from_ms(s.event.empty() ? now_ms() + int64_t(s.days) * kDayMs : s.end); st.wSecond = 0; st.wMilliseconds = 0; SendMessageW(pick, DTM_SETSYSTEMTIME, GDT_VALID, LPARAM(&st)); }
+        label(3, L"", M + 554, ey, cw - 554, r.ends); ey += 32;
     }
     check(3, L"Arena Wipeout", M, ey, 300, kArena, g_events.arena); ey += 32;
     label(3, L"Double Up", M, ey, 120); combo_named(3, kDoubleUp, M + 124, ey, 220, double_ups(), g_events.double_up); ey += 40;
@@ -925,7 +951,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     label(3, L"Side worlds", M, ey, 120); g_side_pick = g_events.side_worlds.empty() ? default_side_worlds() : g_events.side_worlds;
     combo(3, kSideMode, M + 124, ey, 220, {L"Default rotation", L"Custom rotation", L"None"}, g_events.side_worlds == default_side_worlds() ? kSideDefault : g_events.side_worlds.empty() ? kSideNone : kSideCustom);
     button(3, L"Choose worlds...", M + 354, ey - 2, 180, 28, kSideEdit); ey += 32;
-    show_events();
+    limit_ends(); show_events();
     // Assets
     heading(4, L"OTHER VERSIONS", M, y, 300); int ay = y + 24;
     make(4, L"LISTBOX", L"", WS_BORDER | WS_VSCROLL | WS_TABSTOP | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS, M, ay, cw - 150, 106, kAssetList); SendDlgItemMessageW(g_win, kAssetList, LB_SETITEMHEIGHT, 0, S(24));

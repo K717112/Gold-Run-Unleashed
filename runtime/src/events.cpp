@@ -26,7 +26,12 @@ struct Slot { std::string event; int64_t start = 0, end = 0; int days = 7; };   
 Slot slot(const json& plan, const char* key, int64_t now) {
     Slot s; auto i = plan.find(key); if (i == plan.end() || !i->is_object()) return s;
     s.event = text_at(*i, "event"); s.days = int(std::clamp<int64_t>(number_at(*i, "days", 7), 1, 60));
-    const int64_t length = s.days * kDay, first = std::min(number_at(*i, "started", now), now);
+    const int64_t chosen_end = number_at(*i, "end", 0), first_start = std::min(number_at(*i, "started", now), now);
+    if (chosen_end > 0) {   // an event with a date it ends on: it runs until then once, and is off after
+        if (chosen_end <= now) { s.event.clear(); return s; }
+        s.start = first_start; s.end = chosen_end; s.days = int(std::clamp<int64_t>((chosen_end - first_start + kDay - 1) / kDay, 1, 365)); return s;
+    }
+    const int64_t length = s.days * kDay, first = first_start;   // older plans: a length in days that starts again when over
     s.start = first + (now - first) / length * length; s.end = s.start + length; return s;
 }
 json timed(const Slot& s) { return {{"sT", s.start}, {"eT", s.end}, {"dID", s.days}}; }

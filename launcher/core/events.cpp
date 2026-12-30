@@ -1,4 +1,5 @@
 #include "events.h"
+#include <chrono>
 #include <algorithm>
 #include <fstream>
 #include <nlohmann/json.hpp>
@@ -139,9 +140,13 @@ bool import_track(const std::filesystem::path& file, Track& t, std::string& erro
 std::filesystem::path events_file(const Layout& l) { return l.settings() / "events.json"; }
 Events load_events(const Layout& l) {
     Events e; std::ifstream f(events_file(l), std::ios::binary); const json j = f ? json::parse(f, nullptr, false) : json(); if (!j.is_object()) return e;
-    auto slot = [&](const char* key, const std::vector<Named>& all, int days = 7) { Slot s; s.days = days; try { auto i = j.find(key); if (i != j.end()) { s.event = i->value("event", ""); s.days = std::clamp(i->value("days", days), 1, 60); s.started = i->value("started", int64_t(0)); } } catch (const json::exception&) { s = {}; s.days = days; }
+    auto slot = [&](const char* key, const std::vector<Named>& all, int days = 7) { Slot s; s.days = days; try { auto i = j.find(key); if (i != j.end()) { s.event = i->value("event", ""); s.days = std::clamp(i->value("days", days), 1, 60); s.started = i->value("started", int64_t(0)); s.end = i->value("end", int64_t(0)); } } catch (const json::exception&) { s = {}; s.days = days; }
         if (s.event == "medieval-toadstool") s.event = "medieval-goddess";   // its name in earlier versions
-        if (!known(all, s.event)) s.event.clear(); return s; };
+        if (!known(all, s.event)) s.event.clear();
+        if (!s.event.empty() && s.end <= 0) {   // from before events had an end: the round it is in now, which is what they used to do
+            const int64_t length = int64_t(s.days) * 86400000, now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count(), first = std::min(s.started > 0 ? s.started : now, now);
+            s.started = first; s.end = first + ((now - first) / length + 1) * length; }
+        return s; };
     e.main = slot("main", main_events()); e.track = slot("track", track_events()); e.meowathon = slot("meowathon", meowathon_editions(), 21); e.road = slot("road", road_events());
     try { Track t = read_track(j.at("track")); if (track_problem(t).empty()) e.rewards = t; } catch (const json::exception&) {}
     try { e.arena = j.value("arena", false); if (j.value("soccer", false)) e.soccer = j.value("soccer_rate", "rare"); e.fireworks = j.value("fireworks", ""); e.double_up = j.value("double_up", ""); e.carnival_props = j.value("carnival_props", j.value("city", "") == "carnival"); } catch (const json::exception&) {}
@@ -151,10 +156,15 @@ Events load_events(const Layout& l) {
     } catch (const json::exception&) {}
     try { if (j.contains("shop")) { const json& s = j["shop"]; std::set<std::string> on; for (auto& o : s.at("offers")) if (known(shop_offers(), o.get<std::string>())) on.insert(o.get<std::string>()); e.outfits = s.at("outfits").get<bool>(); e.offers = on; } } catch (const json::exception&) {}
     if (!known(zone_rates(), e.soccer)) e.soccer = "rare"; if (!known(zone_rates(), e.fireworks)) e.fireworks.clear(); if (!known(double_ups(), e.double_up)) e.double_up.clear();
+    expire_events(e, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
     return e;
 }
+bool expire_events(Events& e, int64_t now) {
+    bool any = false; for (Slot* s : {&e.main, &e.track, &e.meowathon, &e.road}) if (!s->event.empty() && s->end > 0 && s->end <= now) { s->event.clear(); s->end = 0; s->started = 0; any = true; }
+    return any;
+}
 bool save_events(const Layout& l, const Events& e, std::string& error) {
-    auto slot = [](const Slot& s) { return json{{"event", s.event}, {"days", s.days}, {"started", s.started}}; };
+    auto slot = [](const Slot& s) { return json{{"event", s.event}, {"days", s.days}, {"started", s.started}, {"end", s.end}}; };
     json track = slot(e.track); write_track(track, e.rewards);
     json j = {{"main", slot(e.main)}, {"track", track}, {"meowathon", slot(e.meowathon)}, {"road", slot(e.road)}, {"arena", e.arena}, {"soccer", !e.soccer.empty()}, {"soccer_rate", e.soccer}, {"shop", {{"offers", e.offers}, {"outfits", e.outfits}}}, {"side_worlds", e.side_worlds}, {"fireworks", e.fireworks}, {"double_up", e.double_up}, {"carnival_props", e.carnival_props}};
     std::error_code ec; std::filesystem::create_directories(l.settings(), ec); return write_file(events_file(l), j, error);

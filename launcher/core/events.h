@@ -36,13 +36,14 @@ std::string track_problem(const Track& t);                                      
 bool export_track(const std::filesystem::path& file, const Track& t, std::string& error);
 bool import_track(const std::filesystem::path& file, Track& t, std::string& error);
 
-struct Slot { std::string event; int days = 7; int64_t started = 0; };   // empty event: off. When its days are over it starts again.
+struct Slot { std::string event; int days = 7; int64_t started = 0, end = 0; };   // empty event: off. end: when it is over (ms since 1970); after that it is off. days: how long a newly chosen one lasts until the date is changed.
 struct Events {
     Slot main, track, meowathon{"", 21}, road; Track rewards = original_track("lava-escape");
     bool arena = false, carnival_props = false; std::string soccer, fireworks, double_up; std::set<std::string> side_worlds = default_side_worlds();   // soccer, fireworks: "" is off
     std::set<std::string> offers{"ultimate", "mega", "vip", "worlds"}; bool outfits = true;   // the shop's special offers and outfit sets, for when purchases are on
     bool any() const { return !main.event.empty() || !track.event.empty() || !meowathon.event.empty() || !road.event.empty() || arena || !soccer.empty() || !fireworks.empty() || !double_up.empty() || carnival_props || side_worlds != default_side_worlds(); }
 };
+bool expire_events(Events& e, int64_t now_ms);   // switches off every event whose end has passed; true if any was
 std::filesystem::path events_file(const Layout& l);
 Events load_events(const Layout& l);
 bool save_events(const Layout& l, const Events& e, std::string& error);
