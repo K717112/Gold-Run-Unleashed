@@ -1,25 +1,10 @@
-- Added a new Asset Manager
-  - Import APKs from previous versions and use their assets
-
-- Added a Side-World Manager & City Customiser
-  - Change the side-world rotation
-  - Customise the city theme and enable event exclusive zones
-  - Requires assets imported through asset manager
-
-- Added an Event Manager & "Online" support
-  - Enable any event that has ever appeared in Gold Run
-  - Racing & Arena wipeout now work and can be played fully
-  - All in-app purchases & ad rewards can be spoofed and triggered for free
-
-- Added a Debug Menu
-  - Unlock any skin in the entire game
-  - Start the bossfight or load any side-world
-  - Give any form of currency to yourself
-
-- Added an option to set a custom loading screen
-
-- Attempted to optimize the game some more
-- Fixed game using UTC timezone for everything (set your region in settings)
-- Fixed game not saving data on close (only saved on intervals)
-- Fixed a memory issue
-- Fixed more crashes & freezes
+- Discord RPC
+  - Shows if your in a run or not and shows your score + multiplier.
+  - Turn off in the settings
+- In-Game Settings Interface
+  - Added a bunch of the launcher settings in-game
+  - Settings that require a restart with give you a popup
+- Rebindable Keybinds
+  - Set up to 4 keybinds for an action (2 for keyboard, 2 for controller)
+- Volume control
+  - Use the slider in the launcher or in-game to adjust the volume of your music or sound effects
